@@ -1,0 +1,53 @@
+import { HOUR, MINUTE, RateLimiter } from "@convex-dev/rate-limiter"
+import { ConvexError, v } from "convex/values"
+import { components } from "./_generated/api"
+import type { MutationCtx, QueryCtx } from "./_generated/server"
+import type { Doc } from "./_generated/dataModel"
+
+export const limiter = new RateLimiter(components.rateLimiter, {
+  create: { kind: "token bucket", rate: 60, period: HOUR, capacity: 12 },
+  publish: { kind: "token bucket", rate: 90, period: MINUTE, capacity: 10 },
+  token: { kind: "token bucket", rate: 4, period: MINUTE, capacity: 4 },
+  totalTokens: { kind: "token bucket", rate: 30, period: HOUR, capacity: 8 },
+  original: { kind: "token bucket", rate: 65, period: MINUTE, capacity: 5 },
+  translatedTurns: {
+    kind: "token bucket",
+    rate: 90,
+    period: MINUTE,
+    capacity: 12,
+  },
+})
+export const host = { code: v.string(), hostKey: v.string() }
+
+export function findRoom(ctx: QueryCtx, code: string) {
+  return ctx.db
+    .query("rooms")
+    .withIndex("by_code", (q) => q.eq("code", code))
+    .unique()
+}
+
+export async function activeRoom(ctx: QueryCtx, code: string, hostKey: string) {
+  const room = await findRoom(ctx, code)
+  if (!room || room.hostKey !== hostKey) {
+    throw new ConvexError("Only the host can change this service.")
+  }
+  if (room.ended || Date.now() >= room._creationTime + 6 * HOUR)
+    throw new ConvexError("This service has ended.")
+  return room
+}
+
+// Reconnecting or stopping and starting the mic cannot renew the budget.
+export async function speechDeadline(ctx: MutationCtx, room: Doc<"rooms">) {
+  if (room.speechUntil !== undefined) return room.speechUntil
+  const speechUntil = Math.min(
+    Date.now() + 30 * MINUTE,
+    room._creationTime + 6 * HOUR
+  )
+  await ctx.db.patch("rooms", room._id, { speechUntil })
+  return speechUntil
+}
+
+export function captureTime(at?: number) {
+  const now = Date.now()
+  return at && Math.abs(at - now) < 60_000 ? at : now
+}

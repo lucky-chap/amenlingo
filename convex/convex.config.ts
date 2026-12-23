@@ -1,0 +1,14 @@
+import rateLimiter from "@convex-dev/rate-limiter/convex.config.js"
+import { defineApp } from "convex/server"
+
+import { v } from "convex/values"
+
+const app = defineApp({
+  env: {
+    ASSEMBLYAI_API_KEY: v.optional(v.string()),
+    GROQ_API_KEY: v.optional(v.string()),
+    HOST_ACCESS_CODE: v.optional(v.string()),
+  },
+})
+app.use(rateLimiter)
+export default app

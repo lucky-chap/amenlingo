@@ -1,0 +1,84 @@
+# SermonBridge V2
+
+A pastor speaks English into one microphone. Congregants scan the room QR code, follow a link or enter a six-character code. They can read live captions, adjust the text size and listen through headphones in English, French or Spanish. No listener account is required.
+
+English carries the original microphone in short WAV clips. French and Spanish play shared AI voices. **Browser voice (fallback)** uses the listener’s own speech engine. Choose **Try a sample sermon** on the home page to open `/demo`. **Faith in the Middle of the Storm** follows Mark 4:35–41 in 28 captions. Narration starts automatically and each caption stays on screen until the browser voice finishes it. **Pause** holds both voice and text. Switching languages reads the current caption in the selected language. **Mute** switches to timed reading. If autoplay is blocked, tap **Listen** or choose **Read without audio**. Choose **Try “Love your neighbor”** for the shorter seven-caption sample. Neither demo requires a room, host access code, microphone or API key.
+
+## Local setup
+
+Use Node.js 22.12 or newer and Bun for the checked-in lockfile.
+
+```sh
+bun install --frozen-lockfile
+npm run dev:local
+```
+
+Open the **Next.js** address printed by the launcher. The first run downloads the local Convex backend and dashboard. The launcher isolates its settings and data in `.convex/standalone/`, leaves the root `.env.local` alone and watches the same `convex/` sources. Use other tabs on this computer for local listeners. Phones need a reachable frontend and backend. Microphone capture needs HTTPS or localhost.
+
+### Configuration
+
+| Name | Where | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_CONVEX_URL` | Next.js build | Convex client URL for live rooms. The local launcher supplies it. |
+| `ASSEMBLYAI_API_KEY` | Convex only | Enables streaming transcription, original audio during that stream, and French and Spanish TTS. |
+| `GROQ_API_KEY` | Convex only, optional | Enables automatic server translation of missing text. Omit for manual or supported host-browser translation. |
+| `HOST_ACCESS_CODE` | Convex only, recommended before enabling paid services | A long random passphrase required to create new rooms. Without it anyone can create a room and consume the configured provider budget. Existing room keys remain valid. |
+| `NEXT_PUBLIC_SENTRY_DSN` | Next.js build, optional | Enables sanitized browser issue reports. |
+| `CONVEX_DEPLOYMENT` | Convex CLI | Selects the project for development tooling. The local launcher isolates this selection. |
+
+Set provider values in **Deployment Settings → Environment Variables** in the dashboard of the intended Convex backend. For local use select the dashboard printed by the local launcher. Secrets in Next.js `.env.local` alone do not configure Convex. Never give a provider key a `NEXT_PUBLIC_` prefix. Use separate development and production secrets.
+
+### Run a service
+
+1. Choose **Host a service**, enter a name and, if enabled, the host access code. Keep the host tab open. Its private key stays in tab session storage. Reloading retains it, closing the tab can lose it.
+2. Share the QR code, link or code. Get the speaker’s consent to transmit speech, captions and audio. Encourage headphones to avoid feedback.
+3. With Groq configured, missing translations are filled automatically. Alternatively choose **Browser translation** on a supported desktop browser and wait for both language packs. Manual translations take precedence. A browser translation attempt disables Groq for that turn, even if one language fails.
+4. Choose **Start mic** and grant access. Speak after the connection opens. Interim speech stays on the host. Choose **Stop mic** and allow the final caption to arrive before ending. If the mic is unavailable, type English or choose **Use sample line** to step through the storm sermon, review translations and send. Typed lines have no original microphone audio.
+5. Listeners start with captions only. Select a language and tap **Headphones** to start near live. **Pause** holds playback, **Back to live** skips the backlog and **Captions only** stops shared audio. A missing translation shows labeled English. A gap or failed clip displays a warning. Browser voice is an explicit fallback that needs a matching installed voice.
+6. **End service → End for everyone** blocks new publications and stops the host mic. The final captions remain readable until the six-hour room expiry.
+
+## How the shared channels work
+
+- A Convex action checks the host key and rate limits, then [mints a streaming token](https://www.assemblyai.com/docs/streaming/api-spec/generate-streaming-token) with a 15-second redemption window. Treat it as sensitive until it expires. Redemption can be repeated during that window. TTS, speech-to-speech and LLM Gateway are disabled on that token.
+- One Web Audio capture supplies 100 ms frames of mono 16 kHz signed PCM16 little-endian. The host sends them directly to [AssemblyAI streaming STT](https://www.assemblyai.com/docs/streaming/getting-started/transcribe-streaming-audio) using `assemblyai-stt-3-7-realtime`. A stream ID and turn order deduplicate final captions for the room lifetime. The client sends Terminate on stop, makes up to three reconnect attempts, and stops after 90 seconds without a transcript or 30 seconds without frames. Speech during an outage can be lost.
+- English uploads require the host key and active stream ID. Convex accepts 100–1,000 ms in 100 ms units, wraps PCM in WAV and atomically stores the file with its ordered metadata. Uploads are bounded to three in flight. This is near-live chunked playback. Network jitter can produce gaps.
+- Both translated languages are enabled. Each finalized caption creates a slot per language. Each job claims its slot before any provider call. Optional [Groq chat completions](https://console.groq.com/docs/text-chat) use `llama-3.3-70b-versatile` with instructions to preserve meaning, Scripture, names and negations. Changed numeric chapter-and-verse references are rejected. Human review is still necessary. Each caption field is limited to 600 characters.
+- Translations are committed before [AssemblyAI TTS](https://www.assemblyai.com/docs/tts/getting-started/select-the-model) requests `assemblyai-tts-1-1` WAV audio. A 429 or 503 permits one TTS retry. Timeouts and ambiguous failures do not trigger another billable attempt. A 40-second watchdog fails stuck jobs. Listeners share files and see the same order even when jobs finish out of order.
+- The reader subscribes to the latest 24 segments of one channel. It schedules at most two clips, cancels stale downloads and sources on language change, and warns about missing sequences. Displayed delay estimates clip age minus playback position using device clocks. Over six seconds is labeled delayed. Clock skew, typed input, missing word timestamps and hardware buffering affect this estimate.
+
+## Cost, retention and privacy
+
+The first speech reservation or provider-backed caption opens a **30-minute room budget**. Reconnection does not reset it. Provider session limits can include a final-turn overrun. Typed input remains available. Limiters cover room creation, captions, uploads, tokens and provider-backed turns. Both translations may incur charges even with no listeners. Set provider spending limits before public use.
+
+Only the latest 24 captions remain on the room. Convex File Storage holds audio, and documents hold metadata and file IDs. Scheduled deletion targets two minutes after each slot is created. The six-hour room cleanup also removes remaining files, turn receipts and metadata in batches. Anyone with the room code can read the room. Anyone with a file URL can download it until deletion. Already downloaded copies cannot be revoked.
+
+AssemblyAI receives microphone audio and translated speech text. Groq receives English text when used. Browser fallback voices may use their own providers. Review provider retention separately. Optional Sentry events contain a generic message, screen and issue category with automatic integrations disabled. No sermon, room key, URL, credential or raw exception is added by the reporter.
+
+## Deployment after approval
+
+1. Select the intended Convex project and production deployment. Configure the Convex settings above, including a strong host access code. Configure provider usage limits.
+2. From an authenticated checkout, run `npx convex deploy` for that project. V2 room fields are optional for existing rooms. Check schema validation, scheduled functions and storage availability.
+3. Set the production `NEXT_PUBLIC_CONVEX_URL` and optional public DSN in the Next.js host before `npm run build`. Serve the build with `npm start` or the host’s Next.js runtime behind HTTPS. Ensure phones can reach both services, the AssemblyAI WebSocket and Convex storage URLs.
+4. Rehearse with test content before sharing the QR code publicly. Check sanitized error reporting and file deletion.
+
+## Verification
+
+```sh
+npm test
+npm run typecheck
+npm run lint
+npm run build
+```
+
+On 2026-12-23 all 32 tests, TypeScript, ESLint and the Next.js production build passed locally. Chromium at 375 px width with simulated voice events verified automatic narration, completion-driven captions, pause and resume, switching languages and sermons, manual advance, restart, and recovery from blocked autoplay. Device voice availability and audible timing still need a listening test. A separate Chromium host and listener used the existing local Convex preview to check room creation, a sample caption in French and end-of-service delivery. Its provider flags were off.
+
+A separate timed Chromium rehearsal used a looping synthetic English phrase, one host, three isolated listener contexts at 375 px width, simulated AssemblyAI/Groq responses, a test WebSocket bridge and in-memory `convex-test` storage. The browser ran the real worklet, WAV decoding and Web Audio scheduling. The run sent 1,285 frames (128.5 seconds), deliberately disconnected STT once, repeated every final, changed languages, paused and jumped to live. It published 25 distinct captions, generated 50 simulated translations and 50 simulated voices, and scheduled 129 English chunks.
+
+| First event after the test socket received the first 100 ms frame | English | French | Spanish |
+| --- | ---: | ---: | ---: |
+| Caption visible in the selected language | 5.031 s | 5.073 s | 5.069 s |
+| Audio scheduled to start | 0.985 s | 5.152 s | 5.150 s |
+
+The fixture emitted its first final at 4.916 s. Its fixed five-second turn cadence accounts for most of the translated delay. Audio timing was taken at the Web Audio scheduling boundary. **Real speech-to-caption and speech-to-headphone latency remain unmeasured.** No physical microphone, two-device listening test, live provider call, bilingual review or Sentry delivery was available for this run.
+
+For a live check, use a consenting speaker and two independent phones with headphones on a shared HTTPS site. Record a synchronized time reference for each phrase onset, its first final caption and the matching headphone output. Run 2–5 minutes, rotate through all three languages and compare multiple phrases. Cover late join, a network interruption, permission denial, pause, language changes and return to live. Check names, negations and quoted verses with bilingual listeners. Verify room ending blocks publication and expired files stop resolving. Record device, network and timing observations in [the Build Break log](hackathon.md).

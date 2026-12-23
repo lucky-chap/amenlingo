@@ -1,0 +1,56 @@
+import { defineSchema, defineTable } from "convex/server"
+import { v } from "convex/values"
+
+export const textFields = {
+  en: v.string(),
+  fr: v.optional(v.string()),
+  es: v.optional(v.string()),
+}
+
+export const publicRoom = {
+  title: v.string(),
+  ended: v.boolean(),
+  captions: v.array(v.object({ sequence: v.number(), ...textFields })),
+}
+
+export const language = v.union(
+  v.literal("en"),
+  v.literal("fr"),
+  v.literal("es")
+)
+export const status = v.union(
+  v.literal("queued"),
+  v.literal("generating"),
+  v.literal("ready"),
+  v.literal("unavailable"),
+  v.literal("failed")
+)
+export const metadata = {
+  sequence: v.number(),
+  capturedAt: v.number(),
+  status,
+}
+
+export default defineSchema({
+  rooms: defineTable({
+    ...publicRoom,
+    code: v.string(),
+    hostKey: v.string(),
+    speechUntil: v.optional(v.number()),
+    streamId: v.optional(v.string()),
+    lastChunk: v.optional(v.number()),
+    originalSequence: v.optional(v.number()),
+  }).index("by_code", ["code"]),
+  // Outlive the 24-caption window, without retaining any sermon text.
+  turns: defineTable({ roomId: v.id("rooms"), turnId: v.string() }).index(
+    "by_room_turn",
+    ["roomId", "turnId"]
+  ),
+  segments: defineTable({
+    ...metadata,
+    roomId: v.id("rooms"),
+    lang: language,
+    file: v.optional(v.id("_storage")),
+    attempts: v.number(),
+  }).index("by_channel", ["roomId", "lang", "sequence"]),
+})

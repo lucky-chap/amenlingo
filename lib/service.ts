@@ -1,0 +1,16 @@
+import { ConvexError } from "convex/values"
+import type { FunctionReturnType } from "convex/server"
+import type { api } from "@/convex/_generated/api"
+
+export type Room = NonNullable<FunctionReturnType<typeof api.rooms.watch>>
+export type Caption = Room["captions"][number]
+export type Words = Omit<Caption, "sequence">
+export type Language = keyof Words
+
+export function serviceError(error: unknown, fallback: string) {
+  return error instanceof ConvexError && typeof error.data === "string"
+    ? error.data
+    : fallback
+}
+
+export const languages = { en: "English", fr: "Français", es: "Español" }
