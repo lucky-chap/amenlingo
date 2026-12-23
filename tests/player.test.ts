@@ -15,6 +15,7 @@ function clip(
 
 const nodes: FakeSource[] = []
 class FakeSource {
+  buffer?: { duration: number }
   start = vi.fn()
   stop = vi.fn()
   connect = vi.fn()
@@ -28,8 +29,10 @@ class Context {
     nodes.push(node)
     return node
   }
-  decodeAudioData() {
-    return Promise.resolve({ duration: 1 })
+  decodeAudioData(bytes: ArrayBuffer) {
+    return Promise.resolve({
+      duration: Number(new TextDecoder().decode(bytes)) || 1,
+    })
   }
   resume() {
     return Promise.resolve()
@@ -57,6 +60,47 @@ afterEach(() => {
   nodes.length = 0
 })
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5))
+
+test("English downloads overlap but only the next two clips are scheduled in sequence", async () => {
+  let finish!: (response: Response) => void
+  fetchClip
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    .mockResolvedValueOnce(new Response("2"))
+    .mockResolvedValueOnce(new Response("3"))
+  player.update("en", [clip(1)])
+  player.play()
+  const clips = [clip(1), clip(2), clip(3), clip(4), clip(5)]
+  player.update("en", clips)
+  player.update("en", clips)
+  await settle()
+  expect(fetchClip).toHaveBeenCalledTimes(3)
+  expect(nodes).toHaveLength(0)
+  finish(new Response("1"))
+  await settle()
+  expect(nodes.map((n) => n.buffer?.duration)).toEqual([1, 2])
+  expect(nodes[1].start).toHaveBeenCalledWith(1)
+  nodes[0].onended?.()
+  await settle()
+  expect(nodes.map((n) => n.buffer?.duration)).toEqual([1, 2, 3])
+  expect(nodes[2].start).toHaveBeenCalledWith(3)
+  expect(fetchClip).toHaveBeenCalledTimes(4)
+})
+
+test("a failed English download marks a gap and releases the next buffered clip", async () => {
+  fetchClip.mockRejectedValueOnce(new Error())
+  player.update("en", [clip(1)])
+  player.play()
+  player.update("en", [clip(1), clip(2)])
+  await settle()
+  expect(player.snapshot().gap).toBe(true)
+  expect(nodes).toHaveLength(1)
+  expect(fetchClip).toHaveBeenCalledTimes(2)
+})
 
 test("late join waits for the newest pending turn and plays later arrivals in order only once", async () => {
   player.update("fr", [clip(1), clip(2, "queued")])
@@ -110,4 +154,57 @@ test("failed and expired audio are marked, pause bounds the queue and back to li
   player.update("fr", [clip(11)])
   await settle()
   expect(player.snapshot().gap).toBe(true)
+})
+
+test("French generation waits without a warning and a later complete clip clears a gap", async () => {
+  player.update("fr", [clip(1, "generating")])
+  player.play()
+  expect(player.snapshot()).toMatchObject({ mode: "buffering", gap: false })
+  expect(fetchClip).not.toHaveBeenCalled()
+  player.update("fr", [clip(1)])
+  await settle()
+  player.update("fr", [clip(2, "failed"), clip(3)])
+  await settle()
+  nodes[0].onended?.()
+  expect(player.snapshot().gap).toBe(true)
+  nodes[1].onended?.()
+  expect(player.snapshot().gap).toBe(false)
+})
+
+test("translated channels share the active turn and skip completed turns across languages", async () => {
+  player.update("fr", [clip(4)])
+  player.play()
+  await settle()
+  expect(player.snapshot().turn).toBe(4)
+  player.update("es", [clip(3), clip(4, "generating"), clip(5)], 4)
+  expect(nodes[0].stop).toHaveBeenCalledOnce()
+  expect(fetchClip).toHaveBeenCalledTimes(1)
+  player.update("es", [clip(4), clip(5)], 4)
+  await settle()
+  expect(player.snapshot().turn).toBe(4)
+  nodes[1].onended?.()
+  expect(player.snapshot().turn).toBe(5)
+  nodes[2].onended?.()
+  player.update("fr", [clip(5)], 5)
+  expect(fetchClip).toHaveBeenCalledTimes(3)
+  player.update("fr", [clip(5), clip(6)], 5)
+  await settle()
+  expect(player.snapshot().turn).toBe(6)
+})
+
+test("blocked autoplay waits for a gesture before fetching the live clip", async () => {
+  vi.stubGlobal(
+    "AudioContext",
+    class extends Context {
+      state = "suspended"
+      resume() {
+        return Promise.resolve()
+      }
+    }
+  )
+  player.update("es", [clip(2)])
+  player.play()
+  await settle()
+  expect(player.snapshot().mode).toBe("blocked")
+  expect(fetchClip).not.toHaveBeenCalled()
 })

@@ -10,10 +10,11 @@ async function post<T>(
   url: string,
   authorization: string,
   body: unknown,
-  read: (r: Response) => Promise<T>
+  read: (r: Response) => Promise<T>,
+  timeoutMs = 12000
 ) {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 12000)
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
   try {
     const response = await fetch(url, {
       method: "POST",
@@ -61,7 +62,7 @@ export async function translateTurn(en: string, lang: Target) {
     "https://api.groq.com/openai/v1/chat/completions",
     "Bearer " + env.GROQ_API_KEY,
     {
-      model: "llama-3.3-70b-versatile",
+      model: env.GROQ_MODEL?.trim() || "llama-3.3-70b-versatile",
       temperature: 0,
       max_completion_tokens: 450,
       messages: [
@@ -75,7 +76,7 @@ export async function translateTurn(en: string, lang: Target) {
     async (r) => {
       const choice = (await r.json()).choices?.[0]
       const text = choice?.message?.content?.trim()
-      if (choice?.finish_reason !== "stop" || !text || text.length > 600)
+      if (choice?.finish_reason !== "stop" || !text || text.length > 1200)
         throw new Error()
       // Reject added, missing or changed numeric Scripture references.
       const references = (s: string) =>
@@ -113,6 +114,8 @@ export function synthesize(text: string, lang: Target) {
       )
         throw new Error()
       return audio
-    }
+    },
+    // Leave room for translation and storage within the 40-second job limit.
+    22000
   )
 }

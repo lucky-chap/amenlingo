@@ -1,14 +1,9 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useState,
-  useSyncExternalStore,
-} from "react"
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react"
 import { Headphones, Pause, Radio } from "lucide-react"
 import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
-import { Player } from "@/lib/player"
-import type { Language } from "@/lib/service"
+import type { Player } from "@/lib/player"
+import type { Caption, Language } from "@/lib/service"
 import type { useSpeech } from "@/hooks/use-speech"
 
 const copy = {
@@ -20,6 +15,9 @@ const copy = {
     live: "Back to live",
     playing: "Live",
     buffering: "Buffering",
+    preparing: "Preparing spoken translation…",
+    untranslated: "Translation unavailable for this caption.",
+    failed: "Could not generate audio. Follow the captions.",
     blocked: "Tap headphones to resume",
     delay: "Delayed",
     missing: "Audio missing. Follow captions.",
@@ -37,6 +35,9 @@ const copy = {
     live: "Retour au direct",
     playing: "En direct",
     buffering: "Chargement",
+    preparing: "Préparation de la traduction audio…",
+    untranslated: "Traduction indisponible pour ce passage.",
+    failed: "Échec de la génération audio. Suivez les sous-titres.",
     blocked: "Appuyez sur Écouteurs pour reprendre",
     delay: "En retard",
     missing: "Audio manquant. Suivez les sous-titres.",
@@ -54,6 +55,9 @@ const copy = {
     live: "Volver al directo",
     playing: "En vivo",
     buffering: "Cargando",
+    preparing: "Preparando la traducción de voz…",
+    untranslated: "Traducción no disponible para este pasaje.",
+    failed: "No se pudo generar el audio. Sigue los subtítulos.",
     blocked: "Pulsa Auriculares para continuar",
     delay: "Con retraso",
     missing: "Falta audio. Sigue los subtítulos.",
@@ -67,37 +71,63 @@ const copy = {
 
 export function Channel({
   code,
+  player,
+  firstTurn,
+  captions,
   lang,
   speech,
   ended,
   connected,
 }: {
   code: string
+  player: Player
+  firstTurn: number
+  captions: Caption[]
   lang: Language
   speech: ReturnType<typeof useSpeech>
   ended: boolean
   connected: boolean
 }) {
-  const [player] = useState(() => new Player())
+  const startOnJoin = useRef(!ended)
   const clips = useQuery(api.audio.channel, { code, lang })
   const { mode, delay, gap } = useSyncExternalStore(
     player.subscribe,
     player.snapshot,
     player.snapshot
   )
-  useLayoutEffect(() => player.update(lang, clips), [lang, clips, player])
-  useEffect(() => player.close, [player])
+  useLayoutEffect(
+    () =>
+      player.update(
+        lang,
+        firstTurn ? clips?.filter((c) => c.sequence >= firstTurn) : clips,
+        firstTurn
+      ),
+    [lang, clips, player, firstTurn]
+  )
+  useEffect(() => {
+    if (startOnJoin.current) player.play()
+    return player.close
+  }, [player])
   const labels = copy[lang]
   const playing = mode === "playing" || mode === "buffering"
-  const latest = clips?.at(-1)
+  const last = clips?.at(-1)
+  const latest = last && last.sequence >= firstTurn ? last : undefined
+  const translated = captions.find((c) => c.sequence === latest?.sequence)?.[
+    lang
+  ]
   const unavailable =
     latest?.status === "unavailable" || latest?.status === "failed"
+  const preparing = clips?.some(
+    (c) => c.status === "queued" || c.status === "generating"
+  )
   const status =
     mode === "buffering" && ended
       ? labels.ended
       : mode === "playing" && delay > 6
         ? labels.delay
-        : labels[mode]
+        : mode === "buffering" && preparing
+          ? labels.preparing
+          : labels[mode]
   return (
     <div className="channel">
       <div className="actions">
@@ -135,7 +165,15 @@ export function Channel({
           {!latest && !ended ? labels.waiting : labels.source}
         </p>
       )}
-      {(gap || unavailable) && <p role="alert">{labels.missing}</p>}
+      {(gap || unavailable) && (
+        <p role="alert">
+          {latest?.status === "failed"
+            ? lang !== "en" && !translated
+              ? labels.untranslated
+              : labels.failed
+            : labels.missing}
+        </p>
+      )}
       <button
         className="text-link"
         aria-pressed={speech.listening}

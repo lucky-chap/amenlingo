@@ -1,4 +1,5 @@
 import { beforeEach, afterEach, expect, test, vi } from "vitest"
+import { ConvexError } from "convex/values"
 import { microphone } from "../lib/live-mic"
 
 const track = { stop: vi.fn() }
@@ -50,7 +51,8 @@ function setup() {
       streamId: "mic" + sockets.length,
       seconds: 1800,
     })),
-    upload: vi.fn(async () => null),
+    upload: vi.fn<(clip: { chunk: number }) => Promise<null>>(async () => null),
+    audioNotice: vi.fn(),
     final: vi.fn(),
     draft: vi.fn(),
     error: vi.fn(),
@@ -145,4 +147,154 @@ test("a silent microphone stops even when audio frames keep flowing", async () =
     expect.stringMatching(/without speech/)
   )
   expect(mic.done).toHaveBeenCalledOnce()
+})
+
+function feedSeconds(seconds: number) {
+  for (let i = 0; i < seconds * 10; i++) {
+    port.onmessage?.({ data: new ArrayBuffer(3200) })
+  }
+}
+
+test("a brief Convex stall preserves audio in order while transcription continues", async () => {
+  const mic = setup()
+  let resume!: () => void
+  const waiting = new Promise<null>((resolve) => {
+    resume = () => resolve(null)
+  })
+  mic.upload.mockReturnValue(waiting)
+  await mic.start()
+  const ws = sockets[0]
+  ws.event({ type: "Begin" })
+  feedSeconds(5)
+  expect(mic.upload).toHaveBeenCalledTimes(3)
+  expect(ws.send).toHaveBeenCalledTimes(50)
+  resume()
+  await vi.advanceTimersByTimeAsync(1500)
+  expect(mic.upload.mock.calls.map(([clip]) => clip.chunk)).toEqual([
+    1, 2, 3, 4, 5,
+  ])
+  expect(mic.error).not.toHaveBeenCalled()
+  expect(mic.audioNotice).not.toHaveBeenCalledWith(
+    expect.stringMatching(/gap|failed|skipped/)
+  )
+  mic.stop(true)
+})
+
+test("a long stall drops only the oldest unsent PCM, warns and recovers", async () => {
+  const mic = setup()
+  let resume!: () => void
+  const waiting = new Promise<null>((resolve) => {
+    resume = () => resolve(null)
+  })
+  mic.upload.mockReturnValue(waiting)
+  await mic.start()
+  sockets[0].event({ type: "Begin" })
+  feedSeconds(10)
+  expect(mic.audioNotice).toHaveBeenLastCalledWith(
+    expect.stringMatching(/skipped/)
+  )
+  expect(mic.upload).toHaveBeenCalledTimes(3)
+  resume()
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(mic.upload.mock.calls.map(([clip]) => clip.chunk)).toEqual([
+    1, 2, 3, 7, 8, 9, 10,
+  ])
+  expect(mic.audioNotice).toHaveBeenLastCalledWith("")
+  mic.stop(true)
+})
+
+test("stop lets queued audio drain after the speech socket closes", async () => {
+  const mic = setup()
+  let resume!: () => void
+  mic.upload.mockReturnValue(
+    new Promise<null>((resolve) => {
+      resume = () => resolve(null)
+    })
+  )
+  await mic.start()
+  sockets[0].event({ type: "Begin" })
+  feedSeconds(4.5)
+  mic.stop()
+  sockets[0].event({ type: "Termination" })
+  expect(track.stop).toHaveBeenCalledOnce()
+  expect(mic.done).not.toHaveBeenCalled()
+  resume()
+  await vi.advanceTimersByTimeAsync(1500)
+  expect(mic.upload.mock.calls.map(([clip]) => clip.chunk)).toEqual([
+    1, 2, 3, 4, 5,
+  ])
+  expect(mic.done).toHaveBeenCalledOnce()
+})
+
+test("stale audio sessions stop uploading without interrupting live transcription", async () => {
+  const mic = setup()
+  mic.upload.mockRejectedValueOnce(new ConvexError("Inactive microphone."))
+  await mic.start()
+  sockets[0].event({ type: "Begin" })
+  feedSeconds(1)
+  await vi.advanceTimersByTimeAsync(1000)
+  feedSeconds(1)
+  expect(mic.upload).toHaveBeenCalledOnce()
+  expect(sockets[0].send).toHaveBeenCalledTimes(20)
+  expect(mic.audioNotice).toHaveBeenLastCalledWith(
+    expect.stringMatching(/Restart the mic/)
+  )
+  mic.stop(true)
+})
+
+test("temporary upload failures are sanitized and the next success clears the alert", async () => {
+  const mic = setup()
+  mic.upload.mockRejectedValueOnce(new Error("secret"))
+  await mic.start()
+  sockets[0].event({ type: "Begin" })
+  feedSeconds(1)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(mic.audioNotice).toHaveBeenLastCalledWith(
+    expect.stringMatching(/failed to upload/)
+  )
+  expect(JSON.stringify(mic.audioNotice.mock.calls)).not.toContain("secret")
+  feedSeconds(1)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(mic.audioNotice).toHaveBeenLastCalledWith("")
+  mic.stop(true)
+})
+
+test("audible input with delayed transcription gets a bounded grace period", async () => {
+  const mic = setup()
+  await mic.start()
+  sockets[0].event({ type: "Begin" })
+  for (let i = 0; i < 95; i++) {
+    port.onmessage?.({ data: new Int16Array(1600).fill(1500).buffer })
+    await vi.advanceTimersByTimeAsync(1000)
+  }
+  expect(track.stop).not.toHaveBeenCalled()
+  expect(mic.error).toHaveBeenCalledWith(
+    expect.stringMatching(/audio detected/)
+  )
+  sockets[0].event({ type: "Turn", turn_order: 1, transcript: "Hello" })
+  expect(mic.error).toHaveBeenLastCalledWith("")
+  mic.stop(true)
+})
+
+test("slow uploads can finish after speech shutdown without losing queued clips", async () => {
+  const mic = setup()
+  mic.upload.mockImplementationOnce(
+    () => new Promise((resolve) => setTimeout(() => resolve(null), 4000))
+  )
+  mic.upload.mockImplementationOnce(
+    () => new Promise((resolve) => setTimeout(() => resolve(null), 4000))
+  )
+  mic.upload.mockImplementationOnce(
+    () => new Promise((resolve) => setTimeout(() => resolve(null), 4000))
+  )
+  await mic.start()
+  sockets[0].event({ type: "Begin" })
+  feedSeconds(5)
+  mic.stop()
+  await vi.advanceTimersByTimeAsync(5500)
+  expect(mic.upload).toHaveBeenCalledTimes(5)
+  expect(mic.done).toHaveBeenCalledOnce()
+  expect(mic.audioNotice).not.toHaveBeenCalledWith(
+    expect.stringMatching(/buffered/)
+  )
 })

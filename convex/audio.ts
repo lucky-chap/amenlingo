@@ -8,7 +8,7 @@ import {
   type MutationCtx,
 } from "./_generated/server"
 import { language, metadata } from "./schema"
-import { activeRoom, captureTime, findRoom, host, limiter } from "./access"
+import { openHostRoom, captureTime, findRoom, host, limiter } from "./access"
 import { bytesPerSecond, wav } from "../lib/pcm"
 
 const segment = { id: v.id("segments") }
@@ -75,7 +75,9 @@ export const original = mutation({
   },
   returns: v.null(),
   handler: async (ctx, { code, hostKey, streamId, chunk, pcm, capturedAt }) => {
-    const room = await activeRoom(ctx, code, hostKey)
+    const room = await openHostRoom(ctx, code, hostKey)
+    // An authorized clip queued before shutdown can arrive after rooms.end.
+    if (!room) return null
     if (room.streamId !== streamId || (room.speechUntil ?? 0) <= Date.now())
       throw new ConvexError("Inactive microphone.")
     if (

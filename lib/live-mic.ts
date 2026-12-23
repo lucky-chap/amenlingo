@@ -1,15 +1,12 @@
+import { originalUploads, type OriginalClip } from "./original-uploads"
 import { bytesPerSecond } from "./pcm"
 import { report } from "./report"
 
 export type FinalTurn = (text: string, id: string, capturedAt: number) => void
 type Callbacks = {
   token: () => Promise<{ token: string; streamId: string; seconds: number }>
-  upload: (args: {
-    streamId: string
-    pcm: ArrayBuffer
-    chunk: number
-    capturedAt: number
-  }) => Promise<unknown>
+  upload: (clip: OriginalClip) => Promise<unknown>
+  audioNotice: (message: string) => void
   final: FinalTurn
   draft: (text: string) => void
   error: (text: string) => void
@@ -24,19 +21,23 @@ export function microphone(callbacks: Callbacks) {
   let stopping = false
   let closed = false
   let retries = 0
-  let uploads = 0
+  let uploads: ReturnType<typeof originalUploads> | undefined
   let flush = () => {}
   let timer: number | undefined
   let watchdog: number | undefined
   let deadline = Infinity
   let lastFrame = Date.now()
   let lastSpeech = Date.now()
-  let uploadWarning = false
+  let lastSignal = -Infinity
+  let warned = false
+  let drainTimer: number | undefined
 
   function finish() {
     if (closed) return
     closed = true
+    clearTimeout(drainTimer)
     clearTimeout(timer)
+    uploads?.cancel()
     socket?.close()
     socket = undefined
     callbacks.done()
@@ -55,17 +56,32 @@ export function microphone(callbacks: Callbacks) {
     processor?.disconnect()
     stream?.getTracks().forEach((t) => t.stop())
     void context?.close().catch(() => {})
-    if (!immediate) flush()
+    if (!immediate) {
+      flush()
+      callbacks.draft("Finishing…")
+      drainTimer = window.setTimeout(finish, 8000)
+    }
     if (socket?.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify({ type: "Terminate" }))
-      // Leave room for a last final turn and the Termination acknowledgement.
       if (!immediate) {
-        callbacks.draft("Finishing…")
-        timer = window.setTimeout(finish, 2500)
+        // Bound speech shutdown separately from the remaining English uploads.
+        timer = window.setTimeout(() => {
+          const ws = socket
+          socket = undefined
+          ws?.close()
+          waitForUploads()
+        }, 2500)
         return
       }
     }
-    finish()
+    if (immediate) finish()
+    else waitForUploads()
+  }
+
+  function waitForUploads() {
+    clearTimeout(timer)
+    if (uploads) uploads.whenIdle(finish)
+    else finish()
   }
   function leave() {
     stop(true)
@@ -77,7 +93,7 @@ export function microphone(callbacks: Callbacks) {
     stop()
   }
   function recover() {
-    if (stopping) return finish()
+    if (stopping) return waitForUploads()
     clearTimeout(timer)
     if (processor) processor.port.onmessage = null
     flush()
@@ -93,6 +109,7 @@ export function microphone(callbacks: Callbacks) {
   async function connect() {
     if (stopping) return
     try {
+      uploads?.cancel()
       const start = Date.now()
       const { token, streamId, seconds } = await callbacks.token()
       if (stopping) return
@@ -117,32 +134,17 @@ export function microphone(callbacks: Callbacks) {
       let capturedAt = 0
       let began = 0
       let highestFinal = -1
-      const warn = () => {
-        if (uploadWarning || closed) return
-        uploadWarning = true
-        callbacks.error(
-          "Some English audio could not be uploaded. Captions continue."
-        )
-        report("Upload")
-      }
+      const channel = originalUploads(callbacks.upload, callbacks.audioNotice)
+      uploads = channel
+      callbacks.audioNotice("")
       flush = () => {
         if (!offset) return
-        chunk++
-        if (uploads >= 3) warn()
-        else {
-          uploads++
-          void callbacks
-            .upload({
-              streamId,
-              chunk,
-              capturedAt,
-              pcm: buffer.buffer.slice(0, offset),
-            })
-            .catch(warn)
-            .finally(() => {
-              uploads--
-            })
-        }
+        channel.enqueue({
+          streamId,
+          chunk: ++chunk,
+          capturedAt,
+          pcm: buffer.buffer.slice(0, offset),
+        })
         buffer = new Uint8Array(bytesPerSecond)
         offset = 0
       }
@@ -169,6 +171,11 @@ export function microphone(callbacks: Callbacks) {
               return
             }
             lastFrame = Date.now()
+            // Detect input level only. Background noise can also trigger this.
+            const samples = new Int16Array(data)
+            let power = 0
+            for (const sample of samples) power += sample * sample
+            if (power > samples.length * 256 ** 2) lastSignal = lastFrame
             ws.send(data)
             if (offset === 0) capturedAt = lastFrame - 100
             buffer.set(new Uint8Array(data), offset)
@@ -183,7 +190,12 @@ export function microphone(callbacks: Callbacks) {
               : ""
           if (!text || !Number.isSafeInteger(order) || order <= highestFinal)
             return
+          if (stopping && !message.end_of_turn) return
           lastSpeech = Date.now()
+          if (warned && !stopping) {
+            warned = false
+            callbacks.error("")
+          }
           if (message.end_of_turn === true) {
             highestFinal = order
             callbacks.draft("")
@@ -240,12 +252,28 @@ export function microphone(callbacks: Callbacks) {
         const now = Date.now()
         if (now >= deadline)
           fail("Speech time is up. Continue with typed captions.")
-        else if (now - lastSpeech > 90000)
-          fail(
-            "Mic stopped after 90 seconds without speech. Restart when ready."
-          )
         else if (now - lastFrame > 30000)
           fail("Microphone stalled. Restart when connected.")
+        else if (now - lastSpeech >= 120000)
+          fail(
+            "Mic stopped after two minutes without captions. Check the connection and restart the mic."
+          )
+        else if (now - lastSpeech >= 90000 && now - lastSignal > 10000)
+          fail(
+            "Mic stopped after 90 seconds without speech recognition. Check the selected mic and mute switch, then restart."
+          )
+        else if (
+          now - lastSpeech >= 30000 &&
+          !warned &&
+          socket?.readyState === WebSocket.OPEN
+        ) {
+          warned = true
+          callbacks.error(
+            now - lastSignal <= 10000
+              ? "Mic audio detected, but no captions yet. Check your connection."
+              : "No captions yet. Check the selected mic and mute switch."
+          )
+        }
       }, 1000)
       await connect()
     } catch (error) {

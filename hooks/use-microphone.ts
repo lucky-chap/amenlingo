@@ -13,6 +13,7 @@ export function useMicrophone(
   const active = useRef<ReturnType<typeof microphone> | null>(null)
   const [listening, setListening] = useState(false)
   const [draft, setDraft] = useState("")
+  const [audioNotice, setAudioNotice] = useState("")
   const [error, setError] = useState("")
 
   useEffect(() => () => active.current?.stop(true), [])
@@ -29,10 +30,12 @@ export function useMicrophone(
   function start(final: FinalTurn) {
     if (active.current) return
     setError("")
+    setAudioNotice("")
     setDraft("Waiting for microphone access…")
     setListening(true)
     const session = microphone({
       token: () => token({ code, hostKey }),
+      audioNotice: setAudioNotice,
       upload: (clip) => original({ ...clip, code, hostKey }),
       final,
       draft: setDraft,
@@ -46,5 +49,13 @@ export function useMicrophone(
     active.current = session
     void session.start()
   }
-  return { start, stop: () => active.current?.stop(), listening, draft, error }
+  return {
+    start,
+    stop: () => active.current?.stop(),
+    shutdown: () => active.current?.stop(true),
+    listening,
+    draft,
+    error,
+    audioNotice,
+  }
 }

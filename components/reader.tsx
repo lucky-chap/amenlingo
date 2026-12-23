@@ -1,10 +1,16 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useSyncExternalStore } from "react"
 import { Minus, Plus } from "lucide-react"
+import { Player } from "@/lib/player"
 import { Channel } from "./channel"
 import { useSpeech } from "@/hooks/use-speech"
-import { languages, type Language, type Room } from "@/lib/service"
+import {
+  languages,
+  readerCaptions,
+  type Language,
+  type Room,
+} from "@/lib/service"
 
 const copy = {
   en: {
@@ -16,7 +22,6 @@ const copy = {
     waiting: "Waiting for the first caption…",
     empty: "No captions were shared.",
     failed: "No English voice available. Check your device’s speech settings.",
-    missing: "English only",
     smaller: "Smaller text",
     larger: "Larger text",
   },
@@ -30,7 +35,6 @@ const copy = {
     empty: "Aucun sous-titre partagé.",
     failed:
       "Voix française indisponible. Vérifiez les paramètres vocaux de votre appareil.",
-    missing: "En anglais uniquement",
     smaller: "Réduire le texte",
     larger: "Agrandir le texte",
   },
@@ -44,7 +48,6 @@ const copy = {
     empty: "No se compartieron subtítulos.",
     failed:
       "No hay voz en español disponible. Revisa los ajustes de voz de tu dispositivo.",
-    missing: "Solo en inglés",
     smaller: "Reducir el texto",
     larger: "Ampliar el texto",
   },
@@ -60,13 +63,27 @@ export function Reader({
   connected: boolean
 }) {
   const [lang, setLang] = useState<Language>("en")
+  const [player] = useState(() => new Player())
+  const [firstTurn, setFirstTurn] = useState(0)
+  const { turn } = useSyncExternalStore(
+    player.subscribe,
+    player.snapshot,
+    player.snapshot
+  )
   const speech = useSpeech(room.captions, lang)
   return (
     <ReaderView
       room={room}
       lang={lang}
       connected={connected}
+      firstTurn={firstTurn}
+      playingTurn={turn}
       changeLanguage={(key) => {
+        if (player.snapshot().mode === "blocked") player.play()
+        if (key === lang) return
+        setFirstTurn(
+          key === "en" ? 0 : (turn ?? room.captions.at(-1)?.sequence ?? 0)
+        )
         setLang(key)
         if (speech.listening) speech.start(key)
         else speech.stop()
@@ -76,6 +93,9 @@ export function Reader({
         <>
           <Channel
             code={code}
+            player={player}
+            firstTurn={firstTurn}
+            captions={room.captions}
             lang={lang}
             speech={speech}
             ended={room.ended}
@@ -93,6 +113,8 @@ export function ReaderView({
   lang,
   changeLanguage,
   connected = true,
+  firstTurn = 0,
+  playingTurn,
   audio,
   channel,
   controls,
@@ -101,13 +123,22 @@ export function ReaderView({
   lang: Language
   changeLanguage: (lang: Language) => void
   connected?: boolean
+  firstTurn?: number
+  playingTurn?: number
   audio: React.ReactNode
   channel?: React.ReactNode
   controls?: React.ReactNode
 }) {
   const [size, setSize] = useState(1)
-  const { title, captions, ended } = room
-  const current = captions.at(-1)
+  const { title, ended } = room
+  const visible =
+    playingTurn && room.captions.some((c) => c.sequence === playingTurn)
+      ? room.captions.filter((c) => c.sequence <= playingTurn)
+      : room.captions
+  const captions = readerCaptions(visible, lang)
+  const latest = captions.at(-1)
+  const current = latest && latest.sequence >= firstTurn ? latest : undefined
+  const history = current ? captions.slice(0, -1) : captions
   const labels = copy[lang]
 
   return (
@@ -133,7 +164,7 @@ export function ReaderView({
             lang={key}
             aria-pressed={key === lang}
             onClick={() => {
-              if (key === lang) return
+              if (key === lang && controls) return
               changeLanguage(key)
             }}
           >
@@ -170,30 +201,22 @@ export function ReaderView({
           data-size={size}
         >
           {current ? (
-            <>
-              {!current[lang] && (
-                <span className="muted">{labels.missing}</span>
-              )}
-              <p lang={current[lang] ? lang : "en"}>
-                {current[lang] ?? current.en}
-              </p>
-            </>
+            <p>{current.text}</p>
           ) : (
             <p className="muted">{ended ? labels.empty : labels.waiting}</p>
           )}
         </div>
         {controls}
       </div>
-      {captions.length > 1 && (
+      {history.length > 0 && (
         <div className="history">
           <h2>{labels.earlier}</h2>
-          {captions
-            .slice(0, -1)
+          {history
+            .slice()
             .reverse()
             .map((c) => (
               <p key={c.sequence} style={{ fontSize: 16 + size * 3 }}>
-                {!c[lang] && <small>{labels.missing} · </small>}
-                <span lang={c[lang] ? lang : "en"}>{c[lang] ?? c.en}</span>
+                {c.text}
               </p>
             ))}
         </div>

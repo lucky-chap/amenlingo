@@ -32,6 +32,7 @@ type Env = {
   readonly CONVEX_SITE_URL: string;
   readonly ASSEMBLYAI_API_KEY: string | undefined;
   readonly GROQ_API_KEY: string | undefined;
+  readonly GROQ_MODEL: string | undefined;
   readonly HOST_ACCESS_CODE: string | undefined;
 };
 

@@ -26,13 +26,22 @@ export function findRoom(ctx: QueryCtx, code: string) {
     .unique()
 }
 
-export async function activeRoom(ctx: QueryCtx, code: string, hostKey: string) {
+export async function openHostRoom(
+  ctx: QueryCtx,
+  code: string,
+  hostKey: string
+) {
   const room = await findRoom(ctx, code)
   if (!room || room.hostKey !== hostKey) {
     throw new ConvexError("Only the host can change this service.")
   }
-  if (room.ended || Date.now() >= room._creationTime + 6 * HOUR)
-    throw new ConvexError("This service has ended.")
+  if (room.ended || Date.now() >= room._creationTime + 6 * HOUR) return null
+  return room
+}
+
+export async function activeRoom(ctx: QueryCtx, code: string, hostKey: string) {
+  const room = await openHostRoom(ctx, code, hostKey)
+  if (!room) throw new ConvexError("This service has ended.")
   return room
 }
 

@@ -7,6 +7,7 @@ const app = defineApp({
   env: {
     ASSEMBLYAI_API_KEY: v.optional(v.string()),
     GROQ_API_KEY: v.optional(v.string()),
+    GROQ_MODEL: v.optional(v.string()),
     HOST_ACCESS_CODE: v.optional(v.string()),
   },
 })

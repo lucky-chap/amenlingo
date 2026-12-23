@@ -80,6 +80,7 @@ test("only a live host can mint scoped temporary tokens and the window never ren
 })
 
 test("one automatic translation per language and one stored file per channel, shared across readers", async () => {
+  vi.stubEnv("GROQ_MODEL", "selected-model")
   const t = setup()
   const host = await t.mutation(api.rooms.create, { title: "A" })
   const args = { ...host, turnId: "stream:1", en: "Peace" }
@@ -99,6 +100,10 @@ test("one automatic translation per language and one stored file per channel, sh
     expect(await t.query(api.audio.channel, { code, lang })).toEqual(clips)
   }
   expect(request).toHaveBeenCalledTimes(4)
+  const models = request.mock.calls
+    .filter(([url]) => url.includes("api.groq.com"))
+    .map(([, init]) => JSON.parse(String(init.body)).model)
+  expect(models).toEqual(["selected-model", "selected-model"])
   const voices = request.mock.calls
     .filter(([url]) => url.includes("tts.us"))
     .map(([, init]) => JSON.parse(String(init.body)))
@@ -242,7 +247,15 @@ test("English audio is scoped, size limited, sequential and atomic with WAV stor
   await t.action(api.speech.token, host)
   await expect(t.mutation(upload, clip)).rejects.toThrow(/Inactive/)
   await t.mutation(api.rooms.end, host)
-  await expect(t.mutation(upload, clip)).rejects.toThrow(/ended/)
+  const late = { ...clip, chunk: 2 }
+  await expect(t.mutation(upload, late)).resolves.toBeNull()
+  await expect(t.mutation(upload, { ...late, hostKey: "bad" })).rejects.toThrow(
+    /host/
+  )
+  expect(
+    await t.run((ctx) => ctx.db.system.query("_storage").take(5))
+  ).toHaveLength(2)
+  expect(await t.query(api.audio.channel, { code, lang: "en" })).toHaveLength(2)
   await t.finishAllScheduledFunctions(vi.runAllTimers)
   expect(await t.run((ctx) => ctx.db.system.query("_storage").take(1))).toEqual(
     []
@@ -295,4 +308,28 @@ test("manual text and host translation never trigger another translator", async 
   expect(await t.query(api.audio.channel, { code, lang: "fr" })).toMatchObject([
     { status: "ready" },
   ])
+})
+
+test("Spanish output can expand beyond the English input limit and still reach TTS once", async () => {
+  const t = setup()
+  const host = await t.mutation(api.rooms.create, { title: "A" })
+  await t.mutation(api.rooms.publish, { ...host, en: "Peace. ".repeat(80) })
+  const es = await t.run(async (ctx) =>
+    (await ctx.db.query("segments").take(2)).find((c) => c.lang === "es")!
+  )
+  const text = "La paz sea con ustedes. ".repeat(32).trim()
+  request.mockResolvedValueOnce(
+    Response.json({
+      choices: [{ message: { content: text }, finish_reason: "stop" }],
+    })
+  )
+  await t.action(internal.speech.generate, { id: es._id })
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(JSON.parse(String(request.mock.calls[1][1].body))).toMatchObject({
+    language: "spanish",
+    text,
+  })
+  expect(
+    await t.query(api.audio.channel, { code: host.code, lang: "es" })
+  ).toMatchObject([{ status: "ready" }])
 })

@@ -1,6 +1,6 @@
 "use client"
 
-import { use, useState } from "react"
+import { use, useRef, useState } from "react"
 import { Check, Copy, ExternalLink } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
 import { useMutation, useQuery } from "convex/react"
@@ -37,6 +37,8 @@ function Host({ code, room }: { code: string; room: Room }) {
   const [hostKey] = useState(() => sessionStorage.getItem("host-" + code))
   const [confirm, setConfirm] = useState(false)
   const [error, setError] = useState("")
+  const shutdown = useRef<() => void>(null)
+  const [ending, setEnding] = useState(false)
   const end = useMutation(api.rooms.end)
   if (!hostKey)
     return <Notice>Use the tab that created this service to host it.</Notice>
@@ -54,11 +56,15 @@ function Host({ code, room }: { code: string; room: Room }) {
             </button>
             <button
               className="danger"
+              disabled={ending}
               onClick={async () => {
+                setEnding(true)
+                shutdown.current?.()
                 try {
                   await end({ code, hostKey })
                   sessionStorage.removeItem("host-" + code)
                 } catch (err) {
+                  setEnding(false)
                   setError(
                     serviceError(
                       err,
@@ -78,8 +84,9 @@ function Host({ code, room }: { code: string; room: Room }) {
         )}
       </div>
       {error && <p role="alert">{error}</p>}
-      <div className="host-grid">
+      <div className="host-grid" inert={ending}>
         <Publisher
+          shutdownRef={shutdown}
           code={code}
           hostKey={hostKey}
           latest={room.captions.at(-1)}

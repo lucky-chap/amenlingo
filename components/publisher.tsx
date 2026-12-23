@@ -1,9 +1,16 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import {
+  useImperativeHandle,
+  type Ref,
+  useEffect,
+  useRef,
+  useState,
+} from "react"
 import { Languages, Mic, MicOff, Send } from "lucide-react"
 import { useConvexConnectionState, useMutation, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
+import { HostSettings } from "@/components/host-settings"
 import { useMicrophone } from "@/hooks/use-microphone"
 import { report } from "@/lib/report"
 import { storm } from "@/lib/sermons"
@@ -11,10 +18,12 @@ import { serviceError, type Caption, type Words } from "@/lib/service"
 import { loadTranslators, translate, type Translators } from "@/lib/translation"
 
 export function Publisher({
+  shutdownRef,
   code,
   hostKey,
   latest,
 }: {
+  shutdownRef: Ref<() => void>
   code: string
   hostKey: string
   latest?: Caption
@@ -23,6 +32,7 @@ export function Publisher({
   const { isWebSocketConnected } = useConvexConnectionState()
   const settings = useQuery(api.rooms.settings)
   const mic = useMicrophone(code, hostKey, isWebSocketConnected)
+  useImperativeHandle(shutdownRef, () => mic.shutdown, [mic.shutdown])
   const translators = useRef<Translators | null>(null)
   const download = useRef<AbortController | null>(null)
   const [mode, setMode] = useState<"off" | "loading" | "ready" | "manual">(
@@ -128,6 +138,7 @@ export function Publisher({
     <div className="studio">
       <div className="card composer">
         <h2>Live captions</h2>
+        <HostSettings />
         <div className="actions">
           <button
             className={mic.listening ? "danger" : "primary"}
@@ -166,26 +177,31 @@ export function Publisher({
                 : "Browser translation"}
           </button>
         </div>
-        <p className="muted">
-          {settings?.speech
-            ? "AssemblyAI transcribes your mic and voices translated captions. Listeners hear your original audio in English. Get consent before starting. Speech runs for up to 30 minutes."
-            : "Microphone and shared voices need AssemblyAI setup. You can still type captions."}
-        </p>
+        {settings && isWebSocketConnected && (
+          <p className="muted">
+            {settings.speech
+              ? "AssemblyAI transcribes your mic and voices translated captions. Listeners hear your original audio in English. Get consent before starting. Speech runs for up to 30 minutes."
+              : "This room’s Convex backend has no AssemblyAI key. Set ASSEMBLYAI_API_KEY there to enable the mic and shared voices. Typed captions still work."}
+          </p>
+        )}
+        {mic.audioNotice && <p role="alert">{mic.audioNotice}</p>}
         {mic.error && <p role="alert">{mic.error}</p>}
         {mic.listening && (
           <p className="draft">{mic.draft || "Listening for English…"}</p>
         )}
-        <p role="status" className="hint">
-          {mode === "manual"
-            ? "Browser translation unavailable. Add translations by hand or use a sample line."
-            : mode === "ready"
-              ? "This browser translates English into French and Spanish. Manual translations take priority."
-              : mode === "loading"
-                ? "Preparing French and Spanish language packs…"
-                : settings?.translation
-                  ? "Groq translates missing French and Spanish captions on the server. Manual or browser translations take priority."
-                  : "Add translations or enable browser translation to share French and Spanish."}
-        </p>
+        {settings && isWebSocketConnected && (
+          <p role="status" className="hint">
+            {mode === "manual"
+              ? "Browser translation unavailable. Add translations by hand or use a sample line."
+              : mode === "ready"
+                ? "This browser translates English into French and Spanish. Manual translations take priority."
+                : mode === "loading"
+                  ? "Preparing French and Spanish language packs…"
+                  : settings.translation
+                    ? "Groq translates missing French and Spanish captions on the server. Manual or browser translations take priority."
+                    : "This backend has no Groq key. Use browser translation or add French and Spanish captions manually."}
+          </p>
+        )}
         <form
           onSubmit={(e) => {
             e.preventDefault()

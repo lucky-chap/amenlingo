@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { ArrowRight, Radio } from "lucide-react"
 import { useConvexConnectionState, useMutation, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
+import { HostSettings } from "@/components/host-settings"
 import { serviceError } from "@/lib/service"
 
 export default function CreateService() {
@@ -47,6 +48,7 @@ export default function CreateService() {
           }
         }}
       >
+        <HostSettings />
         <label>
           Service name
           <input

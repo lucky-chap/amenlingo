@@ -14,3 +14,10 @@ export function serviceError(error: unknown, fallback: string) {
 }
 
 export const languages = { en: "English", fr: "Français", es: "Español" }
+
+export function readerCaptions(captions: Caption[], lang: Language) {
+  return captions.flatMap((caption) => {
+    const text = caption[lang]?.trim()
+    return text ? [{ sequence: caption.sequence, text }] : []
+  })
+}
