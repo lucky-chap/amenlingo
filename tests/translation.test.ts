@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest"
-import { translate } from "../lib/translation"
+import { installedTranslators, translate } from "../lib/translation"
 import { storm, neighbor } from "../lib/sermons"
 
 const translator = (value: string) => ({
@@ -57,4 +57,25 @@ test("the storm sermon includes the reading, negations and closing prayer", () =
     "God has not forgotten you. He has not abandoned you."
   )
   expect(transcript).toMatch(/Amen. And amen\.$/)
+})
+
+test("installed French works without downloading Spanish or blocking server fallback", async () => {
+  const create = vi.fn(async () => translator("Bonjour"))
+  vi.stubGlobal("window", {
+    Translator: {
+      availability: async ({ targetLanguage }: { targetLanguage: string }) =>
+        targetLanguage === "fr" ? "available" : "downloadable",
+      create,
+    },
+  })
+  try {
+    const packs = await installedTranslators(new AbortController().signal)
+    expect(create).toHaveBeenCalledOnce()
+    expect(await translate({ en: "Hello" }, packs)).toEqual({
+      en: "Hello",
+      fr: "Bonjour",
+    })
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

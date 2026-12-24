@@ -11,11 +11,17 @@ import { Languages, Mic, MicOff, Radio, Send } from "lucide-react"
 import { useConvexConnectionState, useMutation, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { HostSettings } from "@/components/host-settings"
+import { ScriptureSettings } from "./scripture-settings"
 import { useMicrophone } from "@/hooks/use-microphone"
 import { report } from "@/lib/report"
 import { storm } from "@/lib/sermons"
 import { serviceError, type Caption, type Words } from "@/lib/service"
-import { loadTranslators, translate, type Translators } from "@/lib/translation"
+import {
+  installedTranslators,
+  loadTranslators,
+  translate,
+  type Translators,
+} from "@/lib/translation"
 
 export function Publisher({
   shutdownRef,
@@ -54,6 +60,24 @@ export function Publisher({
     },
     []
   )
+
+  const installed = useRef<Partial<Translators>>({})
+  useEffect(() => {
+    if (!settings?.translation || mode !== "off") return
+    const controller = new AbortController()
+    void installedTranslators(controller.signal).then((packs) => {
+      if (controller.signal.aborted) {
+        packs.fr?.destroy()
+        packs.es?.destroy()
+      } else installed.current = packs
+    })
+    return () => {
+      controller.abort()
+      installed.current.fr?.destroy()
+      installed.current.es?.destroy()
+      installed.current = {}
+    }
+  }, [settings?.translation, mode])
 
   async function toggleTranslation() {
     if (mode === "ready" || mode === "loading") {
@@ -98,11 +122,11 @@ export function Publisher({
     // Start local translation immediately. Only publication needs to wait for
     // earlier turns, including any still awaiting a Convex acknowledgement.
     const browser = translators.current
-    const translation = browser && translate(input, browser)
+    const translation = translate(input, browser ?? installed.current)
     queue.current = queue.current
       .then(async () => {
         if (backlog.current < 10) setError("")
-        const text = translation ? await translation : input
+        const text = await translation
         if (browser && (!text.fr || !text.es)) {
           setError(
             "Some translations failed. Listeners will see English for the missing text."
@@ -141,6 +165,7 @@ export function Publisher({
       <div className="card composer">
         <h2>Live captions</h2>
         <HostSettings />
+        <ScriptureSettings code={code} hostKey={hostKey} />
         <div className="actions">
           <button
             className={mic.listening ? "danger" : "primary"}
@@ -235,7 +260,7 @@ export function Publisher({
                 : mode === "loading"
                   ? "Preparing French and Spanish language packs…"
                   : settings.translation
-                    ? "Groq translates missing French and Spanish captions on the server. Manual or browser translations take priority."
+                    ? "Installed browser packs translate first. Groq fills missing languages. Manual translations take priority."
                     : "This backend has no Groq key. Use browser translation or add French and Spanish captions manually."}
           </p>
         )}

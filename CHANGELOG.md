@@ -1,5 +1,14 @@
 # SermonBridge changelog
 
+## 2026-12-24
+
+- Prefer installed host language packs independently before calling Groq and clarify the French rate limit warning.
+- Recognize spoken chapter and verse pairs and immediate verse follow-ups. Keep up to 64 earlier citations and show references even when translated captions are missing.
+
+- Added nine Bible versions with local preferences and host-controlled service defaults. Hosts can pin a passage even before the first caption.
+- Added playback-aware Scripture detection, localized reference history and on-demand passage reading in the live reader and demo.
+- Added a church feature checklist to [TODO.md](TODO.md).
+
 ## 2026-12-23 — V2 working tree
 
 - Filtered common non-speech results and translation requests for missing input. Added translation overload recovery, tied playback warnings to the playing turn and required sustained audio for the recognition warning.

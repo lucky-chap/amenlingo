@@ -2,7 +2,8 @@ import { HOUR } from "@convex-dev/rate-limiter"
 import { ConvexError, v } from "convex/values"
 import { internal } from "./_generated/api"
 import { env, internalMutation, mutation, query } from "./_generated/server"
-import { publicRoom, textFields } from "./schema"
+import { editionFor, parsePin, label, passages } from "../lib/scripture"
+import { publicRoom, textFields, scriptureSettings } from "./schema"
 import {
   activeRoom,
   findRoom,
@@ -77,8 +78,32 @@ export const watch = query({
       title,
       ended,
       captions,
+      ...(room.earlierReferences && {
+        earlierReferences: room.earlierReferences,
+      }),
+      ...(room.scripture ? { scripture: room.scripture } : {}),
       ...(room.liveAudio && !ended ? { liveAudio: room.liveAudio } : {}),
     }
+  },
+})
+
+export const setScripture = mutation({
+  args: { ...host, scripture: scriptureSettings },
+  returns: v.null(),
+  handler: async (ctx, { code, hostKey, scripture }) => {
+    const room = await activeRoom(ctx, code, hostKey)
+    for (const lang of ["en", "fr", "es"] as const) {
+      if (editionFor(lang, scripture[lang]) !== scripture[lang])
+        throw new ConvexError("Choose a listed Bible version.")
+    }
+    const pin = scripture.pin.trim()
+    const passage = pin.length <= 80 ? parsePin(pin) : undefined
+    if (pin && !passage)
+      throw new ConvexError("Enter a reference like John 3:16 or Mark 4:35-41.")
+    await ctx.db.patch(room._id, {
+      scripture: { ...scripture, pin: passage ? label(passage, "en") : "" },
+    })
+    return null
   },
 })
 
@@ -125,8 +150,22 @@ export const publish = mutation({
       fr: fr?.trim() || undefined,
       es: es?.trim() || undefined,
     }
-    // Keep one bounded window for the live reader. No permanent transcript.
+    // Save only canonical references as their source captions leave the window.
+    const references = new Set(room.earlierReferences)
+    if (room.captions.length === 24) {
+      const first = room.captions.slice(0, 4)
+      const remaining = new Set(
+        passages(first.slice(1), sequence).map((p) => p.id)
+      )
+      for (const p of passages(first, sequence).reverse()) {
+        if (remaining.has(p.id)) continue
+        const name = label(p, "en")
+        references.delete(name)
+        references.add(name)
+      }
+    }
     await ctx.db.patch("rooms", room._id, {
+      ...(references.size && { earlierReferences: [...references].slice(-64) }),
       captions: [...room.captions.slice(-23), caption],
     })
     const automatic = !!env.GROQ_API_KEY && !browserTranslated

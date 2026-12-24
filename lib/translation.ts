@@ -5,6 +5,10 @@ type Translator = {
   destroy: () => void
 }
 type Factory = {
+  availability?: (options: {
+    sourceLanguage: "en"
+    targetLanguage: "fr" | "es"
+  }) => Promise<string>
   create: (options: {
     sourceLanguage: "en"
     targetLanguage: "fr" | "es"
@@ -34,17 +38,39 @@ export async function loadTranslators(signal: AbortSignal) {
 
 export type Translators = Awaited<ReturnType<typeof loadTranslators>>
 
+// Only use installed packs automatically. Leave missing languages to Groq.
+export async function installedTranslators(signal: AbortSignal) {
+  const factory = (window as Window & { Translator?: Factory }).Translator
+  const ready: Partial<Translators> = {}
+  await Promise.all(
+    (["fr", "es"] as const).map(async (targetLanguage) => {
+      const pair = { sourceLanguage: "en", targetLanguage } as const
+      try {
+        if ((await factory?.availability?.(pair)) !== "available" || !factory)
+          return
+        const translator = await factory.create({ ...pair, signal })
+        if (signal.aborted) translator.destroy()
+        else ready[targetLanguage] = translator
+      } catch {
+        // Unsupported browsers continue with server translation.
+      }
+    })
+  )
+  return ready
+}
+
 // A single missing language must never block the other two.
 export async function translate(
   words: Words,
-  translators: Translators
+  translators: Partial<Translators>
 ): Promise<Words> {
   const result = { ...words }
   await Promise.all(
     (["fr", "es"] as const).map(async (lang) => {
-      if (words[lang]?.trim()) return
+      const local = translators[lang]
+      if (!local || words[lang]?.trim()) return
       try {
-        const text = await translators[lang].translate(words.en, {
+        const text = await local.translate(words.en, {
           signal: AbortSignal.timeout(7000),
         })
         if (text.trim() && text.length <= 600) result[lang] = text

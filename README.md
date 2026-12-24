@@ -4,6 +4,22 @@ A pastor speaks English into one microphone. Congregants scan the room QR code, 
 
 English uses LiveKit WebRTC when configured and short Convex WAV clips otherwise. French and Spanish play shared AI voices. **Browser voice (fallback)** uses the listener’s own speech engine. Choose **Try a sample sermon** on the home page to open `/demo`. **Faith in the Middle of the Storm** follows Mark 4:35–41 in 28 captions. Narration starts automatically and each caption stays on screen until the browser voice finishes it. **Pause** holds both voice and text. Switching languages reads the current caption in the selected language. **Mute** switches to timed reading. If autoplay is blocked, tap **Listen** or choose **Read without audio**. Choose **Try “Love your neighbor”** for the shorter seven-caption sample. Neither demo requires a room, host access code, microphone or API key.
 
+## Scripture reader
+
+Open the sample sermon and advance to caption four. Expand the Scripture reference below the controls to read the passage. Choose a Bible version in the Scripture card. The browser remembers a separate choice per language when local storage is available. Choose the service default to follow the host again.
+
+- English supports King James, American Standard, World English and Young’s Literal.
+- French supports Louis Segond 1910, Darby and Martin 1744.
+- Spanish supports Reina-Valera 1909 and Sagradas Escrituras 1569.
+
+Hosts can expand **Scripture and Bible versions** in Live captions to set defaults for the current service and pin a reference such as `John 3:16` or `Mark 4:35-41`. Save an empty reference to unpin. A pin appears first, even before captions arrive. The host controls require the updated Convex schema and room functions.
+
+The newest reference appears first, followed by earlier references still in the caption window.
+
+Detection runs locally on the English captions up to the displayed turn. It recognizes full book names with references such as “John 3:16” or “Mark chapter four, verses thirty-five through forty-one”. Spoken pairs such as “John three sixteen” and immediate follow-ups such as “and verse seventeen” also work. Live references follow audio playback or the latest English caption even when a translation is missing. It handles 66 books and same-chapter ranges. It does not infer citations from quotations. Book names and chapter limits in `lib/books.json` come from [GetBible](https://api.getbible.net/v2/translations.json), using KJV verse numbering. Other editions can differ.
+
+Expanding a passage requests a chapter from GetBible in the selected edition. The provider receives the listener’s IP address and requested edition, book and chapter. The request omits credentials, referrer, captions and room code. Captions keep working if the lookup fails. See the [church feature roadmap](TODO.md#church-feature-roadmap).
+
 ## Development with Convex Cloud
 
 Use Node.js 22.12 or newer and Bun for the checked-in lockfile.
@@ -49,7 +65,7 @@ Convex grants microphone publishing to the current host and subscription only to
 
 1. Choose **Host a service**, enter a name and, if enabled, the host access code. Keep the host tab open. Its private key stays in tab session storage. Reloading retains it, closing the tab can lose it.
 2. Share the QR code, link or code. Get the speaker’s consent to transmit speech, captions and audio. Encourage headphones to avoid feedback.
-3. With Groq configured, missing translations are filled automatically. Alternatively choose **Browser translation** on a supported desktop browser and wait for both language packs. If server translation fails, check **Last sent** for the reason, use **Retry with browser translation** or **Enter translation manually** while the failed line is still the newest and its audio slot exists, and enable **Browser translation** for subsequent captions. Manual translations take precedence. A browser translation attempt disables Groq for that turn, even if one language fails.
+3. With Groq configured, the host first uses any already installed, available browser translation packs independently. Groq fills remaining gaps and can still return a rate limit. Alternatively choose **Browser translation** on a supported desktop browser and wait for both language packs. If server translation fails, check **Last sent** for the reason, use **Retry with browser translation** or **Enter translation manually** while the failed line is still the newest and its audio slot exists, and enable **Browser translation** for subsequent captions. Manual translations take precedence. Explicitly enabling browser translation disables Groq for that turn, even if one language fails.
 4. Choose **Start mic** and grant access. Speak after the connection opens. Interim speech stays on the host. Choose **Stop mic** and allow the final caption to arrive before ending. If the mic is unavailable, type English or choose **Use sample line** to step through the storm sermon, review translations and send. Typed lines have no original microphone audio.
 5. Live rooms try to start headphones automatically. If the browser blocks autoplay, tap a language or **Headphones**. **Pause** holds playback, **Back to live** skips the backlog and **Captions only** stops shared audio. During French or Spanish playback, the large text follows the spoken turn. A newer translation appears immediately above it if the audio falls behind. Switching between them starts the same unfinished turn from its beginning in the new language. Completed turns are skipped. If the translation is pending, the reader waits for it. Their caption history also shows only the selected language. A gap or failed clip displays a warning. Browser voice is an explicit fallback that needs a matching installed voice.
 6. **End service → End for everyone** blocks new publications and stops the host mic. The final captions remain readable until the six-hour room expiry.
@@ -89,7 +105,7 @@ The values in milliseconds cover capture to publication (including speech and re
 
 The first speech reservation or provider-backed caption opens a **30-minute room budget**. Reconnection does not reset it. Provider session limits can include a final-turn overrun. Typed input remains available. Limiters cover room creation, captions, uploads, tokens and provider-backed turns. Both translations may incur charges even with no listeners. Set provider spending limits before public use.
 
-Only the latest 24 captions remain on the room. Convex File Storage holds audio. Segment documents hold metadata, file IDs and up to 8,640 bytes of MP3 audio each. Scheduled deletion targets two minutes after each slot is created. The six-hour room cleanup also removes remaining files, turn receipts and metadata in batches. Anyone with the room code can read the room. Anyone with a file URL can download it until deletion. Already downloaded copies cannot be revoked.
+The room retains the latest 24 captions and up to 64 earlier Scripture references without their source text. Convex File Storage holds audio. Segment documents hold metadata, file IDs and up to 8,640 bytes of MP3 audio each. Scheduled deletion targets two minutes after each slot is created. The six-hour room cleanup also removes remaining files, turn receipts and metadata in batches. Anyone with the room code can read the room. Anyone with a file URL can download it until deletion. Already downloaded copies cannot be revoked.
 
 AssemblyAI receives microphone audio and translated speech text. Groq receives English text when used. Browser fallback voices may use their own providers. Review provider retention separately. Optional Sentry events contain a generic message, screen and issue category with automatic integrations disabled. No sermon, room key, URL, credential or raw exception is added by the reporter.
 
@@ -108,6 +124,8 @@ npm run typecheck
 npm run lint
 npm run build
 ```
+
+The latest local run passed 86 tests, TypeScript and ESLint. Installed language packs and caption rollover were simulated. In an earlier check on 2026-12-24 all 82 tests, TypeScript, ESLint and the Turbopack production build passed. At 375 px, Chromium displayed all seven verses from the demo passage in all nine editions using live GetBible responses and restored each language preference after reload. The earlier three-edition check also verified retry after a simulated failure. Live microphone detection remains unverified.
 
 On 2026-12-23 all 76 tests, TypeScript, ESLint and the Next.js production build passed locally. Chromium at 375 px width with simulated voice events verified automatic narration, completion-driven captions, pause and resume, switching languages and sermons, manual advance, restart, and recovery from blocked autoplay. Device voice availability and audible timing still need a listening test. A separate Chromium host and listener used the existing local Convex preview to check room creation, a sample caption in French and end-of-service delivery. Its provider flags were off.
 

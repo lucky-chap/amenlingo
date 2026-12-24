@@ -45,7 +45,7 @@ const copy = {
     buffering: "Chargement",
     preparing: "Préparation de la traduction audio…",
     limited:
-      "Limite de traduction atteinte. En attente du prochain sous-titre.",
+      "Le service de traduction a atteint sa limite. Passez en anglais pour suivre en direct.",
     untranslated: "Traduction indisponible pour ce passage.",
     failed: "Échec de la génération audio. Suivez les sous-titres.",
     blocked: "Appuyez sur Écouteurs pour reprendre",

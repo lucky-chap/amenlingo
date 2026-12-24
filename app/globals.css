@@ -880,3 +880,59 @@ details label {
 .channel p {
   font-size: 15px;
 }
+
+.scripture {
+  margin-block: 1rem;
+  background: var(--tint);
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 0.65rem;
+  padding: 1rem 1.25rem 0.5rem;
+  overflow-wrap: anywhere;
+}
+.scripture h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--accent);
+  font-size: 0.95rem;
+  margin: 0;
+}
+.scripture summary {
+  cursor: pointer;
+  padding-block: 0.7rem;
+  font: 600 1.1em var(--serif);
+}
+.scripture details + details {
+  border-top: 1px solid var(--line);
+}
+.verse-text p {
+  font-family: var(--serif);
+  line-height: 1.65;
+  margin-block: 0.65em;
+}
+.verse-text small, .verse-text sup {
+  color: var(--accent);
+}
+
+.scripture label, .scripture-settings label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.35rem;
+  margin-top: 0.75rem;
+  font-size: 1rem;
+}
+.scripture select, .scripture-settings select {
+  width: 100%;
+  min-width: 0;
+  padding: 0.65rem;
+  font: inherit;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+}
+.scripture-settings summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+}

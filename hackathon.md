@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** assemblyai-stt-3-7-realtime, assemblyai-tts-1-1, llama-3.3-70b-versatile (optional Groq)
 - **Started:** 2026-12-23T10:40:50Z
-- **Last updated:** 2026-12-23T22:34:02Z
+- **Last updated:** 2026-12-24T08:54:45Z
 
 ## Partner evidence
 
@@ -64,3 +64,20 @@ All 69 automated tests, typechecking, lint and the production build passed local
 Filtered common noise markers and translation replies asking for source text. Added overload recovery and limited recognition warnings to sustained audio. Playback warnings follow the spoken turn (`convex/providers.ts`, `convex/speech.ts`, `lib/live-mic.ts`, `components/channel.tsx`). All 73 tests, lint and production build passed locally with simulated providers. The live Spanish failure remains undiagnosed.
 The host now shows translation failure categories and a browser translation option. A simulated persistent rate limit verified safe feedback without provider details (`convex/speech.ts`, `components/publisher.tsx`). All 74 tests, typechecking, lint and build passed locally. Recent cloud job timings showed fast completions but could not identify the live provider failure.
 The host can repair the newest missing translation before its slot expires. Simulated tests verified authorization, unchanged caption order and single playback (`convex/rooms.ts`, `components/publisher.tsx`, `lib/player.ts`). All 76 tests, lint and production build passed. A development job failed after two attempts without a saved translation. Its cause remains unknown and live recovery is unverified.
+
+### 2026-12-24 - browser setup and translation review
+The host reported a French translation limit warning. The server maps Groq HTTP 429 to that warning. The exact quota remains unknown (`convex/speech.ts`, `components/channel.tsx`).
+In a manual Chrome check, the host found French available and reported that Spanish finished installing. The existing host browser option requires both translators and can retry a missing translation (`lib/translation.ts`, `components/publisher.tsx`). Live caption recovery and translated audio still need verification.
+AssemblyAI handles transcription and narration separately. Direct speech-to-speech remains disabled (`convex/providers.ts`). Proposed church features include Scripture detection, church branding and biblical vocabulary support.
+
+### 2026-12-24 - working tree
+The live reader and demo detect Scripture locally from English captions through the displayed turn. Listeners can expand recent references in three languages. GetBible receives only the requested edition and chapter path without a referrer (`lib/scripture.ts`, `components/scripture.tsx`, `components/reader.tsx`). The church roadmap tracks completed work and remaining features (`TODO.md`).
+All 80 tests, TypeScript, ESLint and both Next.js production builds passed after retrying builds outside the sandbox. Simulated captions covered split references, ranges, playback order and invalid citations (`tests/scripture.test.ts`).
+At 375 px, Chromium retrieved seven verses per language from live GetBible using the prepared demo and recovered from a simulated network failure. Live microphone recognition and bilingual review remain unverified.
+Hosts can set Bible defaults per language and pin, replace or clear a passage. Convex checks the active host and shares validated settings through the room subscription. Listeners can override defaults in browser storage (`convex/rooms.ts`, `components/scripture-settings.tsx`, `components/scripture.tsx`).
+All 82 tests, typechecking, lint and production build passed. Simulated Convex tests verified host permissions, settings and pin removal. Chromium at 375 px loaded the demo range from live GetBible in nine editions and restored all three language preferences after reload. Shared controls still need a live multi-device rehearsal. Quotation matching without a citation remains exploratory.
+
+The host now tries already installed browser packs per language before Groq in automatic mode. The French warning suggests English if translation remains limited. Scripture follows playback or English caption progress independently of translation. Spoken pairs and immediate verse follow-ups are supported. Convex keeps up to 64 earlier reference labels as captions expire from the 24-line window (`lib/translation.ts`, `lib/scripture.ts`, `convex/rooms.ts`).
+The first local run passed 85 tests and the follow-up passed 86, both with TypeScript and ESLint. Simulations covered a French-only installed pack, split citation retention and consecutive verse references. Live microphone recognition, browser pack availability and Groq rate reduction remain unverified. Provider quotas still apply.
+
+The Scripture roadmap in `TODO.md` prioritizes a Supermemory search prototype and AssemblyAI keyterm testing. Confidence thresholds, host review and live accuracy checks are planned. Supermemory and optional Mastra remain proposals. No runtime changes or new test results.

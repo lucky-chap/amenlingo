@@ -7,7 +7,15 @@ export const textFields = {
   es: v.optional(v.string()),
 }
 
+export const scriptureSettings = v.object({
+  pin: v.string(),
+  en: v.string(),
+  fr: v.string(),
+  es: v.string(),
+})
 export const publicRoom = {
+  earlierReferences: v.optional(v.array(v.string())),
+  scripture: v.optional(scriptureSettings),
   title: v.string(),
   ended: v.boolean(),
   liveAudio: v.optional(v.string()),

@@ -4,6 +4,7 @@ import { useState, useSyncExternalStore } from "react"
 import { Minus, Plus } from "lucide-react"
 import { Player } from "@/lib/player"
 import { Channel } from "./channel"
+import { Scripture } from "./scripture"
 import { useSpeech } from "@/hooks/use-speech"
 import {
   languages,
@@ -223,6 +224,16 @@ export function ReaderView({
         </div>
         {controls}
       </div>
+      {(room.captions.length > 0 || room.scripture?.pin) && (
+        <Scripture
+          settings={room.scripture}
+          captions={room.captions}
+          earlier={room.earlierReferences}
+          through={playingTurn ?? room.captions.at(-1)?.sequence ?? 0}
+          lang={lang}
+          size={size}
+        />
+      )}
       {history.length > 0 && (
         <div className="history">
           <h2>{labels.earlier}</h2>
