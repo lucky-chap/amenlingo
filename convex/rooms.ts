@@ -8,6 +8,7 @@ import {
   findRoom,
   host,
   limiter,
+  liveKitConfigured,
   captureTime,
   speechDeadline,
 } from "./access"
@@ -20,11 +21,13 @@ export const settings = query({
   returns: v.object({
     restricted: v.boolean(),
     speech: v.boolean(),
+    livekit: v.boolean(),
     translation: v.boolean(),
   }),
   handler: () => ({
     restricted: !!env.HOST_ACCESS_CODE,
     speech: !!env.ASSEMBLYAI_API_KEY,
+    livekit: liveKitConfigured(),
     translation: !!env.GROQ_API_KEY,
   }),
 })
@@ -70,7 +73,12 @@ export const watch = query({
     const room = await findRoom(ctx, code)
     if (!room) return null
     const { title, ended, captions } = room
-    return { title, ended, captions }
+    return {
+      title,
+      ended,
+      captions,
+      ...(room.liveAudio && !ended ? { liveAudio: room.liveAudio } : {}),
+    }
   },
 })
 
@@ -163,7 +171,7 @@ export const expire = internalMutation({
   returns: v.null(),
   handler: async (ctx, { id }) => {
     if (await ctx.db.get("rooms", id)) {
-      for (const name of ["publish", "token", "original"] as const)
+      for (const name of ["publish", "token", "original", "liveJoin"] as const)
         await limiter.reset(ctx, name, { key: id })
       await ctx.db.delete("rooms", id)
     }
@@ -179,6 +187,58 @@ export const expire = internalMutation({
     for (const turn of turns) await ctx.db.delete("turns", turn._id)
     if (clips.length === 50 || turns.length === 250)
       await ctx.scheduler.runAfter(0, internal.rooms.expire, { id })
+    return null
+  },
+})
+
+// Repair a failed translation without duplicating the English line or replaying
+// the other language. A fresh slot isolates the retry from the old watchdog.
+export const repair = mutation({
+  args: {
+    ...host,
+    sequence: v.number(),
+    lang: v.union(v.literal("fr"), v.literal("es")),
+    text: v.string(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { code, hostKey, sequence, lang, text }) => {
+    const room = await activeRoom(ctx, code, hostKey)
+    const line = room.captions.at(-1)
+    if (!line || line.sequence !== sequence || line[lang])
+      throw new ConvexError("The caption changed. Check Last sent.")
+    if (!text.trim() || text.length > 600)
+      throw new ConvexError("Enter a translation of up to 600 characters.")
+    const old = await ctx.db
+      .query("segments")
+      .withIndex("by_channel", (q) =>
+        q.eq("roomId", room._id).eq("lang", lang).eq("sequence", sequence)
+      )
+      .unique()
+    if (!old || old.status !== "failed")
+      throw new ConvexError("This caption is no longer available for retry.")
+    const queued =
+      !!env.ASSEMBLYAI_API_KEY &&
+      (room.speechUntil ?? 0) > Date.now() &&
+      (await limiter.limit(ctx, "translatedTurns")).ok
+    await ctx.db.patch("rooms", room._id, {
+      captions: [
+        ...room.captions.slice(0, -1),
+        { ...line, [lang]: text.trim() },
+      ],
+    })
+    await removeSegment(ctx, old)
+    const id = await addSegment(ctx, {
+      roomId: room._id,
+      sequence,
+      lang,
+      capturedAt: old.capturedAt,
+      attempts: 0,
+      status: queued ? "queued" : "unavailable",
+    })
+    if (queued) {
+      await ctx.scheduler.runAfter(0, internal.speech.generate, { id })
+      await ctx.scheduler.runAfter(40000, internal.audio.timeout, { id })
+    }
     return null
   },
 })

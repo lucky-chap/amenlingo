@@ -8,6 +8,10 @@ const app = defineApp({
     ASSEMBLYAI_API_KEY: v.optional(v.string()),
     GROQ_API_KEY: v.optional(v.string()),
     GROQ_MODEL: v.optional(v.string()),
+    LIVEKIT_URL: v.optional(v.string()),
+    LIVEKIT_API_KEY: v.optional(v.string()),
+    LIVEKIT_API_SECRET: v.optional(v.string()),
+    TTS_DELIVERY: v.optional(v.string()),
     HOST_ACCESS_CODE: v.optional(v.string()),
   },
 })

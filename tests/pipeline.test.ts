@@ -4,7 +4,6 @@ import { convexTest } from "convex-test"
 import rateLimiter from "@convex-dev/rate-limiter/test"
 import schema from "../convex/schema"
 import { api, internal } from "../convex/_generated/api"
-import { wav } from "../lib/pcm"
 
 const modules = import.meta.glob("../convex/**/*.ts")
 function setup() {
@@ -31,12 +30,15 @@ const request = vi.fn(async (url: string, init: RequestInit) => {
       ],
     })
   if (url === "https://tts.us.assemblyai.com/v1/speech")
-    return new Response(wav(new ArrayBuffer(3200)))
+    return new Response(Uint8Array.of(0xff, 0xf3, 0x64, 0xc0, 0, 0), {
+      headers: { "content-type": "audio/mpeg" },
+    })
   throw new Error()
 })
 beforeEach(() => {
   vi.useFakeTimers()
   vi.stubEnv("ASSEMBLYAI_API_KEY", "test-secret")
+  vi.stubEnv("TTS_DELIVERY", undefined)
   vi.stubEnv("GROQ_API_KEY", "test-provider")
   vi.stubGlobal("fetch", request)
 })
@@ -110,11 +112,20 @@ test("one automatic translation per language and one stored file per channel, sh
   expect(voices.map((v) => v.language).sort()).toEqual(["french", "spanish"])
   expect(
     voices.every(
-      (v) => v.model_id === "assemblyai-tts-1-1" && v.container === "wav"
+      (v) =>
+        v.model_id === "assemblyai-tts-1-1" &&
+        v.encoding === "mp3" &&
+        v.stream === true &&
+        v.sample_rate === 24000 &&
+        v.bit_rate === 48000 &&
+        !("container" in v)
     )
   ).toBe(true)
   const storage = () => t.run((ctx) => ctx.db.system.query("_storage").take(5))
-  expect(await storage()).toHaveLength(2)
+  expect((await storage()).map((f) => f.contentType)).toEqual([
+    "audio/mpeg",
+    "audio/mpeg",
+  ])
   vi.advanceTimersByTime(120001)
   await t.finishInProgressScheduledFunctions()
   expect(await storage()).toHaveLength(0)
@@ -332,4 +343,359 @@ test("Spanish output can expand beyond the English input limit and still reach T
   expect(
     await t.query(api.audio.channel, { code: host.code, lang: "es" })
   ).toMatchObject([{ status: "ready" }])
+})
+
+test("Spanish audio publishes one shared prefix before EOF and deletes every part on expiry", async () => {
+  vi.stubEnv("TTS_DELIVERY", "multipart")
+  const t = setup()
+  const host = await t.mutation(api.rooms.create, { title: "A" })
+  await t.mutation(api.rooms.publish, {
+    ...host,
+    en: "Peace",
+    es: "Paz",
+    browserTranslated: true,
+  })
+  const job = await t.run(async (ctx) =>
+    (await ctx.db.query("segments").take(2)).find((c) => c.lang === "es")!
+  )
+  const query = () =>
+    t.query(api.audio.channel, { code: host.code, lang: "es" })
+  let stream!: ReadableStreamDefaultController<Uint8Array>
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      stream = c
+    },
+  })
+  request.mockResolvedValueOnce(
+    new Response(body, {
+      headers: { "Content-Type": "audio/pcm;rate=16000;channels=1" },
+    })
+  )
+  const generation = t.action(internal.speech.generate, { id: job._id })
+  stream.enqueue(new Uint8Array(31999))
+  stream.enqueue(new Uint8Array(3201))
+  await vi.waitFor(async () =>
+    expect(await query()).toMatchObject([
+      {
+        status: "generating",
+        url: null,
+        parts: [expect.any(String)],
+        playableAt: expect.any(Number),
+      },
+    ])
+  )
+  const [first] = await query()
+  expect(
+    await t.mutation(internal.audio.append, {
+      id: job._id,
+      attempt: 1,
+      index: 0,
+      pcm: new ArrayBuffer(32000),
+    })
+  ).toBe(false)
+  stream.enqueue(new Uint8Array(96000))
+  stream.close()
+  await generation
+  expect(await query()).toMatchObject([
+    {
+      status: "ready",
+      url: expect.any(String),
+      parts: [first.parts![0], expect.any(String)],
+    },
+  ])
+  expect(
+    request.mock.calls.filter(([url]) => url.includes("tts.us"))
+  ).toHaveLength(1)
+  const files = () => t.run((ctx) => ctx.db.system.query("_storage").take(5))
+  expect((await files()).map((f) => f.size).sort((a, b) => a - b)).toEqual([
+    3244, 32044, 96044,
+  ])
+  await t.mutation(internal.audio.expire, { id: job._id })
+  expect(await files()).toHaveLength(0)
+})
+
+test("LiveKit grants microphone-only publishing to the active host and subscribe-only access to listeners", async () => {
+  const { TokenVerifier } = await import("livekit-server-sdk")
+  const secret = "unit-test-secret-only-".repeat(2)
+  vi.stubEnv("LIVEKIT_URL", "wss://test.invalid")
+  vi.stubEnv("LIVEKIT_API_KEY", "test")
+  vi.stubEnv("LIVEKIT_API_SECRET", secret)
+  const verify = new TokenVerifier("test", secret)
+  const t = setup()
+  expect(await t.query(api.rooms.settings)).toEqual({
+    restricted: false,
+    speech: true,
+    translation: true,
+    livekit: true,
+  })
+  const host = await t.mutation(api.rooms.create, { title: "A" })
+  const { streamId, livekit } = await t.action(api.speech.token, host)
+  expect(livekit).toBe(true)
+  const listener = { code: host.code, streamId }
+  const join = api.livekit.join
+  await expect(t.action(join, listener)).rejects.toThrow(/unavailable/)
+  await expect(
+    t.action(join, { ...listener, hostKey: "wrong" })
+  ).rejects.toThrow(/host/)
+  const publisher = await t.action(join, { ...host, streamId })
+  expect((await verify.verify(publisher.token)).video).toMatchObject({
+    room: streamId,
+    canSubscribe: false,
+    canPublish: true,
+    canPublishData: false,
+    canPublishSources: ["microphone"],
+  })
+  await t.mutation(api.audio.setLive, { ...host, streamId, active: true })
+  expect((await t.query(api.rooms.watch, { code: host.code }))?.liveAudio).toBe(
+    streamId
+  )
+  const ticket = await t.action(join, listener)
+  expect((await verify.verify(ticket.token)).video).toMatchObject({
+    room: streamId,
+    canSubscribe: true,
+    canPublish: false,
+    canPublishData: false,
+  })
+  await t.mutation(api.audio.setLive, { ...host, streamId, active: false })
+  expect(
+    (await t.query(api.rooms.watch, { code: host.code }))?.liveAudio
+  ).toBeUndefined()
+  await expect(t.action(join, listener)).rejects.toThrow(/unavailable/)
+  await t.mutation(api.rooms.end, host)
+  await expect(t.action(join, { ...host, streamId })).rejects.toThrow()
+})
+test("one full buffered English queue fits a burst while excess uploads are limited", async () => {
+  const t = setup()
+  const host = await t.mutation(api.rooms.create, { title: "A" })
+  const { streamId } = await t.action(api.speech.token, host)
+  const upload = (chunk: number) =>
+    t.mutation(api.audio.original, {
+      ...host,
+      streamId,
+      chunk,
+      pcm: new ArrayBuffer(32000),
+      capturedAt: Date.now(),
+    })
+  for (let chunk = 1; chunk <= 8; chunk++) await upload(chunk)
+  await expect(upload(9)).rejects.toThrow(/Too many/)
+})
+
+test("LiveKit requires a WebSocket URL and both server credentials", async () => {
+  vi.stubEnv("LIVEKIT_URL", "https://test.invalid")
+  vi.stubEnv("LIVEKIT_API_KEY", "test")
+  vi.stubEnv("LIVEKIT_API_SECRET", "test")
+  const t = setup()
+  expect((await t.query(api.rooms.settings)).livekit).toBe(false)
+  vi.stubEnv("LIVEKIT_URL", "wss://test.invalid")
+  vi.stubEnv("LIVEKIT_API_SECRET", undefined)
+  expect((await t.query(api.rooms.settings)).livekit).toBe(false)
+  const host = await t.mutation(api.rooms.create, { title: "A" })
+  expect((await t.action(api.speech.token, host)).livekit).toBe(false)
+})
+
+test("a shared MP3 opening reaches subscribers before EOF and a single full file replaces it", async () => {
+  const t = setup()
+  const host = await t.mutation(api.rooms.create, { title: "A" })
+  await t.mutation(api.rooms.publish, {
+    ...host,
+    en: "Hello",
+    fr: "Bonjour",
+    browserTranslated: true,
+  })
+  const job = await t.run(async (ctx) =>
+    (await ctx.db.query("segments").take(2)).find((c) => c.lang === "fr")!
+  )
+  const query = () =>
+    t.query(api.audio.channel, { code: host.code, lang: "fr" })
+  let stream!: ReadableStreamDefaultController<Uint8Array>
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      stream = c
+    },
+  })
+  request.mockResolvedValueOnce(
+    new Response(body, { headers: { "Content-Type": "audio/mpeg" } })
+  )
+  const generating = t.action(internal.speech.generate, { id: job._id })
+  const bytes = new Uint8Array(144 * 100)
+  for (let i = 0; i < bytes.length; i += 144)
+    bytes.set([0xff, 0xf3, 0x64, 0xc4], i)
+  stream.enqueue(bytes.slice(0, 3))
+  stream.enqueue(bytes.slice(3, 8641))
+  await vi.waitFor(async () =>
+    expect((await query())[0]?.inlineMp3?.byteLength).toBe(8640)
+  )
+  const [first] = await query()
+  expect(first).toMatchObject({
+    status: "generating",
+    url: null,
+    playableAt: expect.any(Number),
+  })
+  expect(new Uint8Array(first.inlineMp3!)).toEqual(bytes.slice(0, 8640))
+  expect(
+    await t.mutation(internal.audio.preview, {
+      id: job._id,
+      attempt: 1,
+      intro: first.inlineMp3!,
+    })
+  ).toBe(false)
+  stream.enqueue(bytes.slice(8641))
+  stream.close()
+  await generating
+  const [last] = await query()
+  expect(last).toMatchObject({
+    status: "ready",
+    url: expect.any(String),
+    playableAt: first.playableAt,
+  })
+  expect(last.inlineMp3).toBeUndefined()
+  const files = await t.run((ctx) => ctx.db.system.query("_storage").take(2))
+  expect(files.map((f) => f.size)).toEqual([bytes.length])
+  expect(request).toHaveBeenCalledOnce()
+  await t.mutation(internal.audio.expire, { id: job._id })
+  expect(await query()).toEqual([])
+})
+
+test("short MP3s are inline only on the latest turn and buffered mode remains available", async () => {
+  vi.stubEnv("TTS_DELIVERY", "buffered")
+  const t = setup()
+  const host = await t.mutation(api.rooms.create, { title: "A" })
+  for (let i = 0; i < 2; i++) {
+    await t.mutation(api.rooms.publish, {
+      ...host,
+      en: "Hello",
+      fr: "Bonjour",
+      browserTranslated: true,
+    })
+    vi.advanceTimersByTime(1)
+    await t.finishInProgressScheduledFunctions()
+  }
+  const [old, latest] = await t.query(api.audio.channel, {
+    code: host.code,
+    lang: "fr",
+  })
+  expect(old.inlineMp3).toBeUndefined()
+  expect(latest.inlineMp3?.byteLength).toBe(6)
+  expect(JSON.parse(String(request.mock.calls[0][1].body)).stream).toBe(false)
+})
+
+test.each(["fr", "es"] as const)(
+  "recovers from a %s clarification or overload before speech",
+  async (lang) => {
+    const t = setup()
+    const host = await t.mutation(api.rooms.create, { title: "A" })
+    await t.mutation(api.rooms.publish, { ...host, en: "Peace" })
+    const job = await t.run(async (ctx) =>
+      (await ctx.db.query("segments").take(2)).find((c) => c.lang === lang)!
+    )
+    const generate = () => t.action(internal.speech.generate, { id: job._id })
+    request.mockResolvedValueOnce(
+      lang === "fr"
+        ? Response.json({
+            choices: [
+              {
+                finish_reason: "stop",
+                message: {
+                  content:
+                    "Je n’ai pas reçu le texte à traduire. Pourriez-vous fournir le texte ?",
+                },
+              },
+            ],
+          })
+        : new Response(null, { status: 429 })
+    )
+    await generate()
+    if (lang === "es") {
+      expect(
+        (await t.query(api.audio.channel, { code: host.code, lang }))[0].status
+      ).toBe("queued")
+      await generate()
+    }
+    expect(request).toHaveBeenCalledTimes(3)
+    const expected = lang === "fr" ? "Paix" : "Paz"
+    expect(
+      (await t.query(api.rooms.watch, { code: host.code }))?.captions[0][lang]
+    ).toBe(expected)
+    expect(JSON.parse(String(request.mock.calls[2][1].body)).text).toBe(
+      expected
+    )
+  }
+)
+
+test("repeated requests for source text are neither published nor voiced", async () => {
+  const t = setup()
+  const host = await t.mutation(api.rooms.create, { title: "A" })
+  await t.mutation(api.rooms.publish, { ...host, en: "Hello" })
+  const job = await t.run(async (ctx) =>
+    (await ctx.db.query("segments").take(2)).find((c) => c.lang === "fr")!
+  )
+  for (let i = 0; i < 2; i++)
+    request.mockResolvedValueOnce(
+      Response.json({
+        choices: [
+          {
+            finish_reason: "stop",
+            message: {
+              content:
+                "Pourriez-vous me fournir l’extrait en anglais que vous souhaitez traduire en français ?",
+            },
+          },
+        ],
+      })
+    )
+  await t.action(internal.speech.generate, { id: job._id })
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(request.mock.calls.every(([url]) => url.includes("groq"))).toBe(true)
+  expect(
+    (await t.query(api.rooms.watch, { code: host.code }))?.captions[0].fr
+  ).toBeUndefined()
+})
+
+test("persistent translation limits reach the host without provider details or voice calls", async () => {
+  const t = setup()
+  const host = await t.mutation(api.rooms.create, { title: "A" })
+  await t.mutation(api.rooms.publish, { ...host, en: "Hello" })
+  const job = await t.run(async (ctx) =>
+    (await ctx.db.query("segments").take(2)).find((c) => c.lang === "fr")!
+  )
+  for (let i = 0; i < 2; i++) {
+    request.mockResolvedValueOnce(
+      new Response("private details", { status: 429 })
+    )
+    await t.action(internal.speech.generate, { id: job._id })
+  }
+  const clips = await t.query(api.audio.channel, {
+    code: host.code,
+    lang: "fr",
+  })
+  expect(clips).toMatchObject([
+    { status: "failed", translationFailure: "limit" },
+  ])
+  expect(JSON.stringify(clips)).not.toContain("private details")
+  expect(request).toHaveBeenCalledTimes(2)
+})
+
+test("only the host can repair a missing translation once without repeating the other channels", async () => {
+  const t = setup()
+  const host = await t.mutation(api.rooms.create, { title: "A" })
+  await t.mutation(api.rooms.publish, { ...host, en: "Hello", es: "Hola" })
+  const job = await t.run(async (ctx) =>
+    (await ctx.db.query("segments").take(2)).find((c) => c.lang === "fr")!
+  )
+  await t.mutation(internal.audio.timeout, { id: job._id })
+  const args = { ...host, sequence: 1, lang: "fr" as const, text: "Bonjour" }
+  await expect(
+    t.mutation(api.rooms.repair, { ...args, hostKey: "bad" })
+  ).rejects.toThrow()
+  await t.mutation(api.rooms.repair, args)
+  await expect(t.mutation(api.rooms.repair, args)).rejects.toThrow()
+  vi.advanceTimersByTime(1)
+  await t.finishInProgressScheduledFunctions()
+  expect(
+    (await t.query(api.rooms.watch, { code: host.code }))?.captions
+  ).toEqual([{ sequence: 1, en: "Hello", es: "Hola", fr: "Bonjour" }])
+  expect(
+    await t.query(api.audio.channel, { code: host.code, lang: "fr" })
+  ).toMatchObject([{ status: "ready", sequence: 1 }])
+  expect(request).toHaveBeenCalledTimes(2)
 })

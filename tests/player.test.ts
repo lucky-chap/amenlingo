@@ -10,6 +10,10 @@ function clip(
     status,
     url: status === "ready" ? String(sequence) : null,
     capturedAt: Date.now(),
+    parts: undefined,
+    publishedAt: Date.now(),
+    translatedAt: undefined,
+    playableAt: undefined,
   }
 }
 
@@ -45,7 +49,9 @@ class Context {
   }
 }
 
-const fetchClip = vi.fn(async () => new Response("clip"))
+const fetchClip = vi.fn<
+  (url: string, options: RequestInit) => Promise<Response>
+>(async () => new Response("clip"))
 let player: Player
 beforeEach(() => {
   vi.stubGlobal("window", globalThis)
@@ -207,4 +213,173 @@ test("blocked autoplay waits for a gesture before fetching the live clip", async
   await settle()
   expect(player.snapshot().mode).toBe("blocked")
   expect(fetchClip).not.toHaveBeenCalled()
+})
+
+test("streamed speech starts before completion, stays on the same turn and never repeats its prefix", async () => {
+  const first = { ...clip(4, "generating"), parts: ["start"] }
+  player.update("es", [first])
+  player.play()
+  await settle()
+  expect(nodes).toHaveLength(1)
+  expect(player.snapshot().turn).toBe(4)
+  player.update("es", [first, clip(5)])
+  player.update("es", [first, clip(5)])
+  expect(fetchClip).toHaveBeenCalledTimes(1)
+  player.update("es", [{ ...clip(4), parts: ["start", "middle"] }, clip(5)])
+  await settle()
+  expect(nodes).toHaveLength(2)
+  nodes[0].onended?.()
+  await settle()
+  expect(player.snapshot().turn).toBe(4)
+  nodes[1].onended?.()
+  await settle()
+  nodes[2].onended?.()
+  expect(player.snapshot().turn).toBe(5)
+  expect(fetchClip.mock.calls.map(([url]) => url)).toEqual([
+    "start",
+    "middle",
+    "4",
+    "5",
+  ])
+})
+
+test("interrupted streaming reports a gap and unblocks the next turn", async () => {
+  const first = { ...clip(2, "generating"), parts: ["start"] }
+  player.update("fr", [first])
+  player.play()
+  await settle()
+  player.update("fr", [{ ...first, status: "failed" }, clip(3)])
+  await settle()
+  expect(player.snapshot().gap).toBe(true)
+  nodes[0].onended?.()
+  expect(player.snapshot().turn).toBe(3)
+})
+
+test("turn timing reports durations without captions or file URLs", async () => {
+  const measure = vi.fn()
+  vi.stubGlobal("performance", { now: () => 100, measure })
+  const now = Date.now()
+  player.update("fr", [
+    {
+      ...clip(1),
+      capturedAt: now - 1700,
+      publishedAt: now - 900,
+      translatedAt: now - 600,
+      playableAt: now - 200,
+    },
+  ])
+  player.play()
+  await settle()
+  expect(measure).toHaveBeenCalledWith(
+    "sermonbridge-narration",
+    expect.objectContaining({
+      detail: {
+        captureToPublishMs: 800,
+        translationMs: 300,
+        firstAudioMs: 400,
+        deliveryAndWaitMs: expect.any(Number),
+        fetchDecodeMs: expect.any(Number),
+        queueMs: expect.any(Number),
+        totalMs: expect.any(Number),
+      },
+    })
+  )
+})
+
+test("a slow Spanish download overlaps its successor without reversing speech", async () => {
+  let release!: (r: Response) => void
+  fetchClip
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve
+        })
+    )
+    .mockResolvedValueOnce(new Response("2"))
+  player.update("es", [clip(1)])
+  player.play()
+  player.update("es", [clip(1), clip(2), clip(3)])
+  await settle()
+  expect(fetchClip).toHaveBeenCalledTimes(2)
+  expect(nodes).toHaveLength(0)
+  release(new Response("1"))
+  await settle()
+  expect(nodes.map((n) => n.buffer?.duration)).toEqual([1, 2])
+})
+
+const intro = {
+  ...clip(1, "generating"),
+  inlineMp3: new TextEncoder().encode("1.44").buffer,
+}
+test("a translated MP3 starts inline and the full file plays from the exact handoff once", async () => {
+  player.update("fr", [intro])
+  player.play()
+  player.update("fr", [intro])
+  await settle()
+  expect(fetchClip).not.toHaveBeenCalled()
+  expect(player.snapshot().turn).toBe(1)
+  expect(nodes[0].start).toHaveBeenCalledWith(0, 0, 1.416)
+  fetchClip.mockResolvedValueOnce(new Response("4"))
+  player.update("fr", [clip(1), clip(2)])
+  await settle()
+  expect(nodes[1].start).toHaveBeenCalledWith(1.416, 1.416)
+  nodes[0].onended?.()
+  await settle()
+  expect(player.snapshot().turn).toBe(1)
+  expect(nodes[2].start).toHaveBeenCalledWith(4)
+  expect(fetchClip.mock.calls.map(([url]) => url)).toEqual(["1", "2"])
+})
+
+test("a rejected preview decode recovers from the beginning of the full MP3", async () => {
+  const decode = vi
+    .spyOn(Context.prototype, "decodeAudioData")
+    .mockRejectedValueOnce(new Error())
+  try {
+    player.update("es", [intro])
+    player.play()
+    await settle()
+    expect(player.snapshot().gap).toBe(false)
+    player.update("es", [clip(1)])
+    await settle()
+    expect(nodes).toHaveLength(1)
+    expect(nodes[0].start).toHaveBeenCalledWith(0)
+    expect(player.snapshot()).toMatchObject({ mode: "playing", gap: false })
+  } finally {
+    decode.mockRestore()
+  }
+})
+
+test("a language switch discards the MP3 opening and starts the same turn from scratch", async () => {
+  player.update("es", [intro])
+  player.play()
+  await settle()
+  player.update("fr", [clip(1)], 1)
+  await settle()
+  expect(nodes[0].stop).toHaveBeenCalledOnce()
+  expect(nodes[1].start).toHaveBeenCalledWith(0)
+})
+
+test("complete short inline MP3s need no file download", async () => {
+  player.update("es", [
+    { ...clip(1), inlineMp3: new TextEncoder().encode("1").buffer },
+  ])
+  player.play()
+  await settle()
+  expect(fetchClip).not.toHaveBeenCalled()
+  expect(nodes[0].start).toHaveBeenCalledWith(0)
+  nodes[0].onended?.()
+  expect(player.snapshot().turn).toBeUndefined()
+})
+
+test("a repaired translation plays once after the listener skipped the failed slot", async () => {
+  player.update("fr", [clip(1, "failed")])
+  player.play()
+  expect(player.snapshot().gap).toBe(true)
+  player.update("fr", [clip(1, "queued")])
+  player.update("fr", [clip(1)])
+  await settle()
+  expect(player.snapshot().gap).toBe(false)
+  nodes[0].onended?.()
+  player.update("fr", [clip(1)])
+  expect(nodes).toHaveLength(1)
 })

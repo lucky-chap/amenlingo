@@ -1,6 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react"
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react"
 import { Headphones, Pause, Radio } from "lucide-react"
-import { useQuery } from "convex/react"
+import { openLiveAudio } from "@/lib/live-audio"
+import { useAction, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import type { Player } from "@/lib/player"
 import type { Caption, Language } from "@/lib/service"
@@ -16,6 +23,7 @@ const copy = {
     playing: "Live",
     buffering: "Buffering",
     preparing: "Preparing spoken translation…",
+    limited: "Translation limit reached. Waiting for the next caption.",
     untranslated: "Translation unavailable for this caption.",
     failed: "Could not generate audio. Follow the captions.",
     blocked: "Tap headphones to resume",
@@ -23,8 +31,8 @@ const copy = {
     missing: "Audio missing. Follow captions.",
     fallback: "Browser voice (fallback)",
     stop: "Stop browser voice",
-    source: "Original microphone",
-    waiting: "Waiting for microphone audio",
+    source: "Original microphone · Short clips",
+    waiting: "Waiting for the host’s microphone",
     ended: "Service ended",
   },
   fr: {
@@ -36,6 +44,8 @@ const copy = {
     playing: "En direct",
     buffering: "Chargement",
     preparing: "Préparation de la traduction audio…",
+    limited:
+      "Limite de traduction atteinte. En attente du prochain sous-titre.",
     untranslated: "Traduction indisponible pour ce passage.",
     failed: "Échec de la génération audio. Suivez les sous-titres.",
     blocked: "Appuyez sur Écouteurs pour reprendre",
@@ -56,6 +66,7 @@ const copy = {
     playing: "En vivo",
     buffering: "Cargando",
     preparing: "Preparando la traducción de voz…",
+    limited: "Límite de traducción alcanzado. Esperando el próximo subtítulo.",
     untranslated: "Traducción no disponible para este pasaje.",
     failed: "No se pudo generar el audio. Sigue los subtítulos.",
     blocked: "Pulsa Auriculares para continuar",
@@ -71,6 +82,7 @@ const copy = {
 
 export function Channel({
   code,
+  liveAudio,
   player,
   firstTurn,
   captions,
@@ -80,6 +92,7 @@ export function Channel({
   connected,
 }: {
   code: string
+  liveAudio?: string
   player: Player
   firstTurn: number
   captions: Caption[]
@@ -89,8 +102,11 @@ export function Channel({
   connected: boolean
 }) {
   const startOnJoin = useRef(!ended)
-  const clips = useQuery(api.audio.channel, { code, lang })
-  const { mode, delay, gap } = useSyncExternalStore(
+  const relay = lang === "en" && !ended ? liveAudio : undefined
+  const join = useAction(api.livekit.join)
+  const [failed, setFailed] = useState<string>()
+  const clips = useQuery(api.audio.channel, relay ? "skip" : { code, lang })
+  const { mode, delay, gap, turn } = useSyncExternalStore(
     player.subscribe,
     player.snapshot,
     player.snapshot
@@ -100,9 +116,10 @@ export function Channel({
       player.update(
         lang,
         firstTurn ? clips?.filter((c) => c.sequence >= firstTurn) : clips,
-        firstTurn
+        firstTurn,
+        relay
       ),
-    [lang, clips, player, firstTurn]
+    [lang, clips, player, firstTurn, relay]
   )
   useEffect(() => {
     if (startOnJoin.current) player.play()
@@ -110,7 +127,15 @@ export function Channel({
   }, [player])
   const labels = copy[lang]
   const playing = mode === "playing" || mode === "buffering"
-  const last = clips?.at(-1)
+  useEffect(() => {
+    if (!relay || !playing || relay === failed) return
+    return openLiveAudio({
+      ticket: () => join({ code, streamId: relay }),
+      listen: (track) => player.attachLive(track),
+      failed: () => setFailed(relay),
+    })
+  }, [relay, playing, failed, code, join, player])
+  const last = clips?.find((c) => c.sequence === turn) ?? clips?.at(-1)
   const latest = last && last.sequence >= firstTurn ? last : undefined
   const translated = captions.find((c) => c.sequence === latest?.sequence)?.[
     lang
@@ -123,17 +148,34 @@ export function Channel({
   const status =
     mode === "buffering" && ended
       ? labels.ended
-      : mode === "playing" && delay > 6
-        ? labels.delay
-        : mode === "buffering" && preparing
-          ? labels.preparing
-          : labels[mode]
+      : mode === "buffering" && relay
+        ? failed === relay
+          ? "Disconnected"
+          : "Connecting to LiveKit…"
+        : mode === "playing" && delay > 6
+          ? labels.delay
+          : mode === "buffering" && preparing
+            ? labels.preparing
+            : labels[mode]
   return (
     <div className="channel">
+      {lang === "en" && !speech.listening && !ended && (
+        <div className="audio-source" role="status">
+          <Radio size={17} aria-hidden />
+          <strong>
+            {relay
+              ? "Original microphone · LiveKit"
+              : latest
+                ? labels.source
+                : labels.waiting}
+          </strong>
+        </div>
+      )}
       <div className="actions">
         <button
           className={playing ? "primary" : "outline"}
           onClick={() => {
+            setFailed(undefined)
             speech.stop()
             if (playing) player.pause()
             else player.play()
@@ -144,7 +186,13 @@ export function Channel({
         </button>
         {mode !== "off" && (
           <>
-            <button className="outline" onClick={player.live}>
+            <button
+              className="outline"
+              onClick={() => {
+                setFailed(undefined)
+                player.live()
+              }}
+            >
               <Radio size={16} />
               {labels.live}
             </button>
@@ -156,20 +204,31 @@ export function Channel({
       </div>
       {!speech.listening && (
         <p className="muted" role="status">
-          {connected && (
+          {connected && status}
+          {connected && mode !== "off" && delay > 0 && ` · ~${delay} s`}
+          {lang !== "en" && (
             <>
-              {status}
-              {mode !== "off" && delay > 0 && ` · ~${delay} s`} ·{" "}
+              {connected && " · "}
+              {!latest && !ended ? labels.waiting : labels.source}
             </>
           )}
-          {!latest && !ended ? labels.waiting : labels.source}
+        </p>
+      )}
+      {relay && failed === relay && (
+        <p role="alert">
+          Live audio disconnected.{" "}
+          <button className="text-link" onClick={() => setFailed(undefined)}>
+            Retry
+          </button>
         </p>
       )}
       {(gap || unavailable) && (
         <p role="alert">
           {latest?.status === "failed"
             ? lang !== "en" && !translated
-              ? labels.untranslated
+              ? latest.translationFailure === "limit"
+                ? labels.limited
+                : labels.untranslated
               : labels.failed
             : labels.missing}
         </p>

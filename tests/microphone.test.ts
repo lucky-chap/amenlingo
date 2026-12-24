@@ -53,6 +53,7 @@ function setup() {
     })),
     upload: vi.fn<(clip: { chunk: number }) => Promise<null>>(async () => null),
     audioNotice: vi.fn(),
+    audioState: vi.fn(),
     final: vi.fn(),
     draft: vi.fn(),
     error: vi.fn(),
@@ -92,7 +93,10 @@ test("one stream carries interim, deduplicated finals, buffered PCM, reconnect a
   expect(new URL(ws.url).searchParams.get("speech_model")).toBe(
     "assemblyai-stt-3-7-realtime"
   )
+  expect(new URL(ws.url).searchParams.get("mode")).toBe("min_latency")
+  expect(new URL(ws.url).searchParams.get("max_turn_silence")).toBe("640")
   ws.event({ type: "Begin" })
+  expect(mic.audioState).toHaveBeenLastCalledWith("clips")
   const turn = {
     type: "Turn",
     turn_order: 0,
@@ -297,4 +301,121 @@ test("slow uploads can finish after speech shutdown without losing queued clips"
   expect(mic.audioNotice).not.toHaveBeenCalledWith(
     expect.stringMatching(/buffered/)
   )
+})
+
+test("LiveKit reuses the microphone, bypasses uploads and falls back without stopping transcription", async () => {
+  const callbacks = setup()
+  let fallback!: () => void
+  let ready!: () => void
+  const close = vi.fn()
+  const mic = microphone({
+    ...callbacks,
+    token: async () => ({
+      token: "temporary",
+      seconds: 1800,
+      streamId: "mic",
+      livekit: true,
+    }),
+    relay: (input, id, failed, published) => {
+      expect(input).toBe(track)
+      expect(id).toBe("mic")
+      fallback = failed
+      ready = published
+      return close
+    },
+  })
+  await mic.start()
+  sockets[0].event({ type: "Begin" })
+  expect(callbacks.audioState).toHaveBeenLastCalledWith("connecting")
+  ready()
+  expect(callbacks.audioState).toHaveBeenLastCalledWith("livekit")
+  feedSeconds(3)
+  expect(callbacks.upload).not.toHaveBeenCalled()
+  expect(sockets[0].send).toHaveBeenCalledTimes(30)
+  fallback()
+  ready()
+  expect(callbacks.audioState).toHaveBeenLastCalledWith("clips")
+  feedSeconds(1)
+  expect(callbacks.upload).toHaveBeenCalledOnce()
+  mic.stop(true)
+  expect(callbacks.audioState).toHaveBeenLastCalledWith(undefined)
+  expect(close).toHaveBeenCalledOnce()
+})
+
+test.each([true, false])(
+  "requests one final for long speech (pause: %s), never publishes a draft",
+  async (pause) => {
+    const mic = setup()
+    await mic.start()
+    const ws = sockets[0]
+    ws.event({ type: "Begin" })
+    const turn = {
+      type: "Turn",
+      turn_order: 1,
+      words: [{ start: 500 }],
+      transcript: "Draft",
+      end_of_turn: false,
+    }
+    vi.advanceTimersByTime(1500)
+    ws.event(turn)
+    const frame = (quiet: boolean) =>
+      port.onmessage?.({
+        data: new Int16Array(1600).fill(quiet ? 0 : 1500).buffer,
+      })
+    vi.advanceTimersByTime(1900)
+    frame(true)
+    vi.advanceTimersByTime(100)
+    frame(false)
+    const requests = () =>
+      ws.send.mock.calls.filter(([arg]) => arg === '{"type":"ForceEndpoint"}')
+    expect(requests()).toHaveLength(0)
+    if (!pause) vi.advanceTimersByTime(2000)
+    frame(pause)
+    expect(requests()).toHaveLength(1)
+    ws.event(turn)
+    frame(true)
+    expect(requests()).toHaveLength(1)
+    expect(mic.final).not.toHaveBeenCalled()
+    const final = { ...turn, transcript: "Final", end_of_turn: true }
+    ws.event(final)
+    ws.event(final)
+    expect(mic.final).toHaveBeenCalledExactlyOnceWith(
+      "Final",
+      "mic0:1",
+      expect.any(Number)
+    )
+    ws.event({ ...turn, turn_order: 2 })
+    ws.event({ ...turn, turn_order: 2, transcript: "", end_of_turn: true })
+    vi.advanceTimersByTime(6000)
+    frame(true)
+    expect(requests()).toHaveLength(1)
+    mic.stop(true)
+  }
+)
+
+test("quiet pauses and isolated noise do not trigger warnings or translate non-speech", async () => {
+  const mic = setup()
+  await mic.start()
+  const ws = sockets[0]
+  ws.event({ type: "Begin" })
+  for (let i = 0; i < 35; i++) {
+    port.onmessage?.({
+      data: new Int16Array(1600).fill(i === 29 ? 1800 : 0).buffer,
+    })
+    vi.advanceTimersByTime(1000)
+  }
+  expect(mic.error).not.toHaveBeenCalled()
+  for (const [turn_order, transcript] of [
+    "...",
+    "[Music]",
+    "(inaudible)",
+    "Go",
+  ].entries())
+    ws.event({ type: "Turn", turn_order, transcript, end_of_turn: true })
+  expect(mic.final).toHaveBeenCalledExactlyOnceWith(
+    "Go",
+    "mic0:3",
+    expect.any(Number)
+  )
+  mic.stop(true)
 })

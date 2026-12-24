@@ -449,6 +449,15 @@ button.text-link:not(:disabled):hover {
   width: 44px;
   border-radius: 100%;
 }
+.newest-caption {
+  border-inline-start: 3px solid var(--accent);
+  padding-inline-start: 12px;
+  overflow-wrap: anywhere;
+}
+.newest-caption strong {
+  color: var(--accent);
+  font-size: 14px;
+}
 .current {
   padding: 34px 0 45px;
   display: grid;
@@ -828,11 +837,36 @@ details label {
   }
 }
 
+.audio-source {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--tint);
+  border-radius: 12px;
+  font-size: 15px;
+  margin-bottom: 8px;
+}
+.audio-source svg {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 3px;
+  color: var(--accent);
+}
+.listener-link {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  color: var(--accent);
+  font-weight: 600;
+}
 .channel {
   display: grid;
   justify-items: start;
   gap: 8px;
   margin: 10px 0 18px;
+}
+.channel .audio-source {
+  width: 100%;
 }
 .channel .actions {
   display: flex;

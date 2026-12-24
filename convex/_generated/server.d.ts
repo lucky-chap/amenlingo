@@ -34,6 +34,10 @@ type Env = {
   readonly GROQ_API_KEY: string | undefined;
   readonly GROQ_MODEL: string | undefined;
   readonly HOST_ACCESS_CODE: string | undefined;
+  readonly LIVEKIT_API_KEY: string | undefined;
+  readonly LIVEKIT_API_SECRET: string | undefined;
+  readonly LIVEKIT_URL: string | undefined;
+  readonly TTS_DELIVERY: string | undefined;
 };
 
 /**

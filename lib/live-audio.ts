@@ -1,0 +1,98 @@
+type Ticket = { url: string; token: string; seconds: number }
+type Options = {
+  ticket: () => Promise<Ticket>
+  failed: () => void
+} & (
+  | {
+      track: MediaStreamTrack
+      published: (active: boolean) => Promise<boolean>
+    }
+  | {
+      listen: (track: MediaStreamTrack | null) => void
+    }
+)
+
+// The host and listener each own one connection. Only load the SDK for rooms
+// using WebRTC. A cloned track shares the capture device without owning STT.
+export function openLiveAudio(options: Options) {
+  let closed = false
+  let announced = false
+  let stopRoom = () => {}
+  let detach = () => {}
+  let clone: MediaStreamTrack | undefined
+  let expiry: number | undefined
+  const setup = window.setTimeout(fail, 15000)
+  function close() {
+    if (closed) return
+    closed = true
+    clearTimeout(setup)
+    clearTimeout(expiry)
+    detach()
+    clone?.stop()
+    stopRoom()
+    if ("listen" in options) options.listen(null)
+    else if (announced) void options.published(false).catch(() => {})
+  }
+  function fail() {
+    if (closed) return
+    close()
+    options.failed()
+  }
+  async function start() {
+    const [
+      { Room, RoomEvent, Track, LogLevel, setLogLevel },
+      { url, token, seconds },
+    ] = await Promise.all([import("livekit-client"), options.ticket()])
+    if (closed) return
+    setLogLevel(LogLevel.silent)
+    expiry = window.setTimeout(close, seconds * 1000)
+    const room = new Room()
+    stopRoom = () => {
+      void room.disconnect().catch(() => {})
+    }
+    room.on(RoomEvent.Disconnected, fail)
+    if ("listen" in options) {
+      room.on(RoomEvent.TrackSubscribed, (track, _publication, participant) => {
+        if (
+          closed ||
+          participant.identity !== "pastor" ||
+          track.kind !== Track.Kind.Audio
+        )
+          return
+        clearTimeout(setup)
+        // Chromium can suspend remote audio without a media element.
+        // Only the Web Audio graph should be audible.
+        detach()
+        const element = document.createElement("audio")
+        element.muted = true
+        track.attach(element)
+        detach = () => {
+          track.detach(element)
+        }
+        options.listen(track.mediaStreamTrack)
+      })
+      room.on(RoomEvent.TrackUnsubscribed, () => {
+        detach()
+        if (!closed) options.listen(null)
+      })
+      room.on(RoomEvent.ParticipantDisconnected, (p) => {
+        if (p.identity === "pastor") fail()
+      })
+      room.on(RoomEvent.TrackSubscriptionFailed, fail)
+    }
+    await room.connect(url, token, { autoSubscribe: "listen" in options })
+    if (closed) return stopRoom()
+    if ("track" in options) {
+      clone = options.track.clone()
+      await room.localParticipant.publishTrack(clone, {
+        source: Track.Source.Microphone,
+      })
+      if (closed) return
+      announced = true
+      if (!(await options.published(true))) return fail()
+      clearTimeout(setup)
+    }
+  }
+  void start().catch(fail)
+  return close
+}

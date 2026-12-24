@@ -10,6 +10,7 @@
 
 import type * as access from "../access.js";
 import type * as audio from "../audio.js";
+import type * as livekit from "../livekit.js";
 import type * as providers from "../providers.js";
 import type * as rooms from "../rooms.js";
 import type * as speech from "../speech.js";
@@ -23,6 +24,7 @@ import type {
 declare const fullApi: ApiFromModules<{
   access: typeof access;
   audio: typeof audio;
+  livekit: typeof livekit;
   providers: typeof providers;
   rooms: typeof rooms;
   speech: typeof speech;

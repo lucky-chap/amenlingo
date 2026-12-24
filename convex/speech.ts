@@ -6,8 +6,20 @@ import {
   internalAction,
   internalMutation,
 } from "./_generated/server"
-import { activeRoom, host, limiter, speechDeadline } from "./access"
-import { mint, Rejected, synthesize, translateTurn } from "./providers"
+import {
+  activeRoom,
+  host,
+  limiter,
+  liveKitConfigured,
+  speechDeadline,
+} from "./access"
+import {
+  mint,
+  ProviderFailure,
+  Rejected,
+  synthesize,
+  translateTurn,
+} from "./providers"
 
 export const reserve = internalMutation({
   args: host,
@@ -27,7 +39,11 @@ export const reserve = internalMutation({
     )
       throw new ConvexError("Microphone restart limit reached.")
     const streamId = crypto.randomUUID()
-    await ctx.db.patch("rooms", room._id, { streamId, lastChunk: 0 })
+    await ctx.db.patch("rooms", room._id, {
+      streamId,
+      lastChunk: 0,
+      liveAudio: undefined,
+    })
     return { seconds, streamId }
   },
 })
@@ -36,17 +52,27 @@ export const token = action({
   args: host,
   returns: v.object({
     token: v.string(),
+    livekit: v.optional(v.boolean()),
     streamId: v.string(),
     seconds: v.number(),
   }),
   handler: async (
     ctx,
     args
-  ): Promise<{ token: string; streamId: string; seconds: number }> => {
+  ): Promise<{
+    livekit?: boolean
+    token: string
+    streamId: string
+    seconds: number
+  }> => {
     const reservation = await ctx.runMutation(internal.speech.reserve, args)
     try {
       const token = await mint(reservation.seconds)
-      return { ...reservation, token }
+      return {
+        ...reservation,
+        token,
+        livekit: liveKitConfigured(),
+      }
     } catch {
       throw new ConvexError(
         "Speech connection unavailable. Try again or type a caption."
@@ -63,25 +89,50 @@ export const generate = internalAction({
     if (!job) return null
     const { lang, en, attempt } = job
     let text = job.text
+    const multipart = env.TTS_DELIVERY === "multipart"
     let audio: ArrayBuffer | undefined
     let retry = false
+    let failure: "limit" | "access" | "model" | "busy" | "other" | undefined
     try {
       if (!text) {
         text = await translateTurn(en, lang)
         if (!(await ctx.runMutation(internal.audio.translated, { id, text })))
           return null
       }
-      if (env.ASSEMBLYAI_API_KEY) audio = await synthesize(text, lang)
+      if (env.ASSEMBLYAI_API_KEY)
+        audio = await synthesize(
+          text,
+          lang,
+          multipart,
+          (pcm, index) =>
+            ctx.runMutation(internal.audio.append, { id, attempt, index, pcm }),
+          (intro) =>
+            ctx.runMutation(internal.audio.preview, { id, attempt, intro })
+        )
     } catch (error) {
-      // Retry only explicitly rejected TTS calls. Ambiguous failures could
-      // already have been billed. The translation is committed before TTS.
-      retry = !!text && error instanceof Rejected
+      // Only explicit overloads are retryable. Reuse any saved translation.
+      retry = error instanceof Rejected
+      if (!text) {
+        const status = error instanceof ProviderFailure ? error.status : 0
+        failure =
+          status === 429
+            ? "limit"
+            : status === 401 || status === 403
+              ? "access"
+              : status === 404
+                ? "model"
+                : status >= 500
+                  ? "busy"
+                  : "other"
+      }
     }
     await ctx.runMutation(internal.audio.complete, {
       id,
       attempt,
       audio,
+      mp3: !multipart,
       retry,
+      failure,
       disabled: !!text && !env.ASSEMBLYAI_API_KEY,
     })
     return null

@@ -3,8 +3,21 @@ import { bytesPerSecond } from "./pcm"
 import { report } from "./report"
 
 export type FinalTurn = (text: string, id: string, capturedAt: number) => void
+export type MicAudio = "connecting" | "livekit" | "clips"
 type Callbacks = {
-  token: () => Promise<{ token: string; streamId: string; seconds: number }>
+  token: () => Promise<{
+    token: string
+    streamId: string
+    seconds: number
+    livekit?: boolean
+  }>
+  relay?: (
+    track: MediaStreamTrack,
+    streamId: string,
+    fallback: () => void,
+    ready: () => void
+  ) => () => void
+  audioState?: (state: MicAudio | undefined) => void
   upload: (clip: OriginalClip) => Promise<unknown>
   audioNotice: (message: string) => void
   final: FinalTurn
@@ -22,6 +35,7 @@ export function microphone(callbacks: Callbacks) {
   let closed = false
   let retries = 0
   let uploads: ReturnType<typeof originalUploads> | undefined
+  let closeRelay: (() => void) | undefined
   let flush = () => {}
   let timer: number | undefined
   let watchdog: number | undefined
@@ -29,6 +43,7 @@ export function microphone(callbacks: Callbacks) {
   let lastFrame = Date.now()
   let lastSpeech = Date.now()
   let lastSignal = -Infinity
+  let audibleFrames = 0
   let warned = false
   let drainTimer: number | undefined
 
@@ -49,6 +64,8 @@ export function microphone(callbacks: Callbacks) {
       return
     }
     stopping = true
+    callbacks.audioState?.(undefined)
+    closeRelay?.()
     clearTimeout(timer)
     clearInterval(watchdog)
     window.removeEventListener("pagehide", leave)
@@ -95,6 +112,9 @@ export function microphone(callbacks: Callbacks) {
   function recover() {
     if (stopping) return waitForUploads()
     clearTimeout(timer)
+    closeRelay?.()
+    closeRelay = undefined
+    callbacks.audioState?.(undefined)
     if (processor) processor.port.onmessage = null
     flush()
     flush = () => {}
@@ -111,12 +131,14 @@ export function microphone(callbacks: Callbacks) {
     try {
       uploads?.cancel()
       const start = Date.now()
-      const { token, streamId, seconds } = await callbacks.token()
+      const { token, streamId, seconds, livekit } = await callbacks.token()
       if (stopping) return
       deadline = Math.min(deadline, start + seconds * 1000)
       const params = new URLSearchParams({
         token,
         speech_model: "assemblyai-stt-3-7-realtime",
+        mode: "min_latency",
+        max_turn_silence: "640",
         sample_rate: "16000",
         encoding: "pcm_s16le",
       })
@@ -134,6 +156,9 @@ export function microphone(callbacks: Callbacks) {
       let capturedAt = 0
       let began = 0
       let highestFinal = -1
+      let partialOrder = -1
+      let partialStart = 0
+      let requestedEnd = -1
       const channel = originalUploads(callbacks.upload, callbacks.audioNotice)
       uploads = channel
       callbacks.audioNotice("")
@@ -163,6 +188,29 @@ export function microphone(callbacks: Callbacks) {
             callbacks.error("Mic reconnected. Check the last caption for gaps.")
           began = lastFrame = Date.now()
           callbacks.draft("")
+          let relaying = false
+          callbacks.audioState?.(
+            livekit && callbacks.relay ? "connecting" : "clips"
+          )
+          if (livekit && callbacks.relay) {
+            relaying = true
+            closeRelay = callbacks.relay(
+              stream!.getAudioTracks()[0],
+              streamId,
+              () => {
+                if (stopping || socket !== ws) return
+                relaying = false
+                callbacks.audioState?.("clips")
+                callbacks.audioNotice(
+                  "LiveKit connection failed. English continues in short clips. Restart the mic to retry."
+                )
+              },
+              () => {
+                if (!stopping && socket === ws && relaying)
+                  callbacks.audioState?.("livekit")
+              }
+            )
+          }
           processor!.port.onmessage = ({ data }: { data: ArrayBuffer }) => {
             if (stopping || ws.readyState !== WebSocket.OPEN) return
             if (ws.bufferedAmount > bytesPerSecond * 2) {
@@ -175,8 +223,24 @@ export function microphone(callbacks: Callbacks) {
             const samples = new Int16Array(data)
             let power = 0
             for (const sample of samples) power += sample * sample
-            if (power > samples.length * 256 ** 2) lastSignal = lastFrame
+            const quiet = power <= samples.length * 256 ** 2
+            if (!quiet) {
+              if (lastFrame - lastSignal > 1500) audibleFrames = 0
+              lastSignal = lastFrame
+              audibleFrames++
+            }
             ws.send(data)
+            // Ask for a real final at a brief pause in a long phrase. Give
+            // continuous speech a little longer, but don't wait for silence
+            // indefinitely. Never send the revisable partial to translation.
+            if (partialOrder > highestFinal && partialOrder > requestedEnd) {
+              const elapsed = lastFrame - partialStart
+              if (elapsed >= 5000 || (elapsed >= 3000 && quiet)) {
+                ws.send(JSON.stringify({ type: "ForceEndpoint" }))
+                requestedEnd = partialOrder
+              }
+            }
+            if (relaying) return
             if (offset === 0) capturedAt = lastFrame - 100
             buffer.set(new Uint8Array(data), offset)
             offset += data.byteLength
@@ -188,9 +252,21 @@ export function microphone(callbacks: Callbacks) {
             typeof message.transcript === "string"
               ? message.transcript.trim()
               : ""
-          if (!text || !Number.isSafeInteger(order) || order <= highestFinal)
+          if (!Number.isSafeInteger(order) || order <= highestFinal) return
+          if (
+            !/[\p{L}\p{N}]/u.test(text) ||
+            /^(?:\[|\()(?:silence|music|noise|background noise|inaudible|applause|laughter)(?:\]|\))[.!?]?$/i.test(
+              text
+            )
+          ) {
+            if (message.end_of_turn === true) {
+              highestFinal = order
+              callbacks.draft("")
+            }
             return
+          }
           if (stopping && !message.end_of_turn) return
+          audibleFrames = 0
           lastSpeech = Date.now()
           if (warned && !stopping) {
             warned = false
@@ -205,7 +281,14 @@ export function microphone(callbacks: Callbacks) {
               streamId + ":" + order,
               Number.isFinite(first) ? began + first : lastSpeech
             )
-          } else if (!stopping) callbacks.draft(text)
+          } else if (!stopping) {
+            if (partialOrder !== order) {
+              partialOrder = order
+              const first = message.words?.[0]?.start
+              partialStart = Number.isFinite(first) ? began + first : lastSpeech
+            }
+            callbacks.draft(text)
+          }
         } else if (message?.type === "Termination" || message?.type === "Error")
           ws.close()
       }
@@ -264,14 +347,14 @@ export function microphone(callbacks: Callbacks) {
           )
         else if (
           now - lastSpeech >= 30000 &&
+          audibleFrames >= 20 &&
+          now - lastSignal < 1500 &&
           !warned &&
           socket?.readyState === WebSocket.OPEN
         ) {
           warned = true
           callbacks.error(
-            now - lastSignal <= 10000
-              ? "Mic audio detected, but no captions yet. Check your connection."
-              : "No captions yet. Check the selected mic and mute switch."
+            "Mic audio detected. Still waiting for recognized speech. If you’re speaking, check the selected mic and input level."
           )
         }
       }, 1000)

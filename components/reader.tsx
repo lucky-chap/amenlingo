@@ -14,6 +14,7 @@ import {
 
 const copy = {
   en: {
+    newest: "Latest caption",
     live: "Live",
     disconnected: "Disconnected",
     ended: "Service ended",
@@ -26,6 +27,7 @@ const copy = {
     larger: "Larger text",
   },
   fr: {
+    newest: "Dernier sous-titre",
     live: "En direct",
     disconnected: "Déconnecté",
     ended: "Culte terminé",
@@ -39,6 +41,7 @@ const copy = {
     larger: "Agrandir le texte",
   },
   es: {
+    newest: "Último subtítulo",
     live: "En vivo",
     disconnected: "Sin conexión",
     ended: "Servicio finalizado",
@@ -94,6 +97,7 @@ export function Reader({
           <Channel
             code={code}
             player={player}
+            liveAudio={room.liveAudio}
             firstTurn={firstTurn}
             captions={room.captions}
             lang={lang}
@@ -131,14 +135,19 @@ export function ReaderView({
 }) {
   const [size, setSize] = useState(1)
   const { title, ended } = room
-  const visible =
-    playingTurn && room.captions.some((c) => c.sequence === playingTurn)
-      ? room.captions.filter((c) => c.sequence <= playingTurn)
-      : room.captions
-  const captions = readerCaptions(visible, lang)
+  const captions = readerCaptions(room.captions, lang)
   const latest = captions.at(-1)
-  const current = latest && latest.sequence >= firstTurn ? latest : undefined
-  const history = current ? captions.slice(0, -1) : captions
+  const spoken = playingTurn
+    ? captions.find((c) => c.sequence === playingTurn)
+    : undefined
+  const selected = spoken ?? latest
+  const current =
+    selected && selected.sequence >= firstTurn ? selected : undefined
+  const ahead =
+    current && latest && latest.sequence > current.sequence ? latest : undefined
+  const history = current
+    ? captions.filter((c) => c.sequence < current.sequence)
+    : captions
   const labels = copy[lang]
 
   return (
@@ -194,6 +203,12 @@ export function ReaderView({
           </div>
         </div>
         {channel}
+        {ahead && (
+          <div className="newest-caption" aria-live="polite">
+            <strong>{labels.newest}</strong>
+            <p>{ahead.text}</p>
+          </div>
+        )}
         <div
           className="current"
           aria-live="polite"

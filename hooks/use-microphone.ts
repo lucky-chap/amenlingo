@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react"
 import { useAction, useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
-import { microphone, type FinalTurn } from "@/lib/live-mic"
+import { openLiveAudio } from "@/lib/live-audio"
+import { microphone, type FinalTurn, type MicAudio } from "@/lib/live-mic"
 
 export function useMicrophone(
   code: string,
@@ -9,10 +10,13 @@ export function useMicrophone(
   connected: boolean
 ) {
   const token = useAction(api.speech.token)
+  const join = useAction(api.livekit.join)
+  const setLive = useMutation(api.audio.setLive)
   const original = useMutation(api.audio.original)
   const active = useRef<ReturnType<typeof microphone> | null>(null)
   const [listening, setListening] = useState(false)
   const [draft, setDraft] = useState("")
+  const [audioState, setAudioState] = useState<MicAudio>()
   const [audioNotice, setAudioNotice] = useState("")
   const [error, setError] = useState("")
 
@@ -36,6 +40,18 @@ export function useMicrophone(
     const session = microphone({
       token: () => token({ code, hostKey }),
       audioNotice: setAudioNotice,
+      audioState: setAudioState,
+      relay: (track, streamId, failed, ready) =>
+        openLiveAudio({
+          track,
+          failed,
+          ticket: () => join({ code, hostKey, streamId }),
+          published: async (active) => {
+            const accepted = await setLive({ code, hostKey, streamId, active })
+            if (accepted && active) ready()
+            return accepted
+          },
+        }),
       upload: (clip) => original({ ...clip, code, hostKey }),
       final,
       draft: setDraft,
@@ -57,5 +73,6 @@ export function useMicrophone(
     draft,
     error,
     audioNotice,
+    audioState,
   }
 }

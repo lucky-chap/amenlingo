@@ -2,8 +2,13 @@
 
 ## 2026-12-23 — V2 working tree
 
+- Filtered common non-speech results and translation requests for missing input. Added translation overload recovery, tied playback warnings to the playing turn and required sustained audio for the recognition warning.
+- Added translation failure categories under Last sent and localized limit warnings for listeners.
+- Hosts can repair the latest failed translation with browser or manual input. The listener can play the repaired audio once.
+
+- Added optional LiveKit WebRTC for English. The host shares the existing capture and falls back to Convex WAV uploads if the relay fails. The host shows configuration, connection, publication and fallback states. The English listener sees the microphone source above playback controls. Mobile-width Chromium tests simulated LiveKit. LiveKit Cloud playback remains untested.
 - Replaced browser recognition with a single 16 kHz mono capture, scoped AssemblyAI streaming tokens and host-only interim text. Final turn IDs survive eviction from the reader. Typed captions, manual and host-browser translation, the sample and QR join remain.
-- Added optional shared Groq translations and AssemblyAI TTS in French and Spanish. Convex claims work once, commits text before synthesis, limits retries and stores ordered audio files. English uses the same mic frames in short WAV clips.
+- Added optional shared Groq translations and AssemblyAI TTS in French and Spanish. Convex claims work once, commits text before synthesis, limits retries and stores ordered audio files. The English fallback uses the same mic frames in short WAV clips. Its burst allowance increased from five to eight uploads while keeping the sustained limit.
 - Added localized headphone controls, buffering, delay and gap feedback, pause, jump to live, explicit browser voice fallback and cancellation on language changes. Sentry receives sanitized categories when enabled.
 - Added optional room creation protection, a 30-minute provider window, inactivity shutdown, throttling and two-minute audio expiry. The six-hour room cleanup removes associated files and turn receipts.
 - The host now identifies the connected backend and its speech and translation settings. The sample sermon starts narration automatically when permitted and advances captions when each spoken line finishes.
@@ -11,7 +16,9 @@
 - French and Spanish captions stay in the selected language while translations arrive. Translated audio has a longer download timeout and gap warnings clear after playback recovers.
 - Added microphone input checks and extra time for queued uploads on normal stops. Ending a service stops capture immediately and discards late uploads from the authorized host.
 - Live rooms try to start headphones on join. French and Spanish share progress through completed turns. Captions follow the playing translation. Expanded server translations can reach 1,200 characters and voice requests have 22 seconds. The listener distinguishes missing translations from voice failures.
-- All 47 automated tests, typechecking, lint and production build passed. The no-key sample workflow passed against local Convex. A separate 128.5-second simulated browser run published 25 turns despite duplicate finals and a forced reconnect. First captions appeared in 5.03–5.07 s. First scheduled audio was 0.99 s in English and 5.15 s in French and Spanish, measured from the first test PCM frame with five-second simulated turns.
+- Shortened the maximum silence to 640 ms and requested earlier finals for long speech. Browser translation can overlap the previous caption’s acknowledgment. The reader shows the newest translation above the caption being spoken when audio trails behind.
+- French and Spanish now start with the opening of a streamed 48 kbps MP3 through Convex. The player continues from the same point in the shared file. Buffered MP3 and experimental multipart WAV delivery remain available. In a synthetic Chromium fixture, Web Audio scheduled the opening at 143 ms versus 667 ms waiting for the file. This excludes real recognition, translation, synthesis and network time.
+- All 76 automated tests, typechecking, lint and production build passed. The no-key sample workflow passed against local Convex. A separate 128.5-second simulated browser run published 25 turns despite duplicate finals and a forced reconnect. First captions appeared in 5.03–5.07 s. First scheduled audio was 0.99 s in English and 5.15 s in French and Spanish, measured from the first test PCM frame with five-second simulated turns.
 - Physical devices, real provider latency, translation fidelity and Sentry delivery remain unverified. See [test conditions and configuration](README.md#verification). No release or deployment was made.
 
 ## 2026-12-23 — V1 local prototype

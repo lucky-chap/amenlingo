@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react"
-import { Languages, Mic, MicOff, Send } from "lucide-react"
+import { Languages, Mic, MicOff, Radio, Send } from "lucide-react"
 import { useConvexConnectionState, useMutation, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { HostSettings } from "@/components/host-settings"
@@ -95,12 +95,14 @@ export function Publisher({
       )
     }
     setPending((count) => count + 1)
-    // A new utterance can arrive before translation of the previous one ends.
+    // Start local translation immediately. Only publication needs to wait for
+    // earlier turns, including any still awaiting a Convex acknowledgement.
+    const browser = translators.current
+    const translation = browser && translate(input, browser)
     queue.current = queue.current
       .then(async () => {
         if (backlog.current < 10) setError("")
-        const browser = translators.current
-        const text = browser ? await translate(input, browser) : input
+        const text = translation ? await translation : input
         if (browser && (!text.fr || !text.es)) {
           setError(
             "Some translations failed. Listeners will see English for the missing text."
@@ -177,10 +179,45 @@ export function Publisher({
                 : "Browser translation"}
           </button>
         </div>
+        {mic.audioState && (
+          <div className="audio-source" role="status">
+            <Radio size={17} aria-hidden />
+            <div>
+              <strong>
+                {mic.audioState === "livekit"
+                  ? "Original microphone · LiveKit"
+                  : mic.audioState === "connecting"
+                    ? "Connecting to LiveKit…"
+                    : "Original microphone · Short clips"}
+              </strong>
+              <p className="muted">
+                {mic.audioState === "clips" ? (
+                  settings?.livekit === false ? (
+                    "LiveKit is off on this Convex backend. Check the LiveKit settings and restart the mic."
+                  ) : (
+                    "LiveKit is unavailable for this session. English audio may lag."
+                  )
+                ) : (
+                  <>
+                    <a
+                      className="listener-link"
+                      target="_blank"
+                      rel="noreferrer"
+                      href={`/listen/${code}`}
+                    >
+                      Open listener view
+                    </a>{" "}
+                    and select English to hear the mic.
+                  </>
+                )}
+              </p>
+            </div>
+          </div>
+        )}
         {settings && isWebSocketConnected && (
           <p className="muted">
             {settings.speech
-              ? "AssemblyAI transcribes your mic and voices translated captions. Listeners hear your original audio in English. Get consent before starting. Speech runs for up to 30 minutes."
+              ? "English carries your microphone. AssemblyAI transcribes it and voices French and Spanish translations. Get consent before starting. Speech runs for up to 30 minutes."
               : "This room’s Convex backend has no AssemblyAI key. Set ASSEMBLYAI_API_KEY there to enable the mic and shared voices. Typed captions still work."}
           </p>
         )}
@@ -277,8 +314,20 @@ export function Publisher({
       {latest && (
         <div className="card latest" aria-live="polite">
           <h2>Last sent</h2>
-          <VoiceStatus code={code} lang="fr" sequence={latest.sequence} />
-          <VoiceStatus code={code} lang="es" sequence={latest.sequence} />
+          <VoiceStatus
+            key={"fr" + latest.sequence}
+            code={code}
+            hostKey={hostKey}
+            lang="fr"
+            line={latest}
+          />
+          <VoiceStatus
+            key={"es" + latest.sequence}
+            code={code}
+            hostKey={hostKey}
+            lang="es"
+            line={latest}
+          />
           <p>{latest.en}</p>
           {latest.fr && <p lang="fr">{latest.fr}</p>}
           {latest.es && <p lang="es">{latest.es}</p>}
@@ -291,19 +340,96 @@ export function Publisher({
 function VoiceStatus({
   code,
   lang,
-  sequence,
+  hostKey,
+  line,
 }: {
   code: string
   lang: "fr" | "es"
-  sequence: number
+  line: Caption
+  hostKey: string
 }) {
-  const status = useQuery(api.audio.channel, { code, lang })?.find(
+  const { sequence } = line
+  const repair = useMutation(api.rooms.repair)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState("")
+  async function retry(text?: string) {
+    setBusy(true)
+    setProblem("")
+    try {
+      if (!text) {
+        const local = await loadTranslators(AbortSignal.timeout(90000))
+        try {
+          text = await local[lang].translate(line.en, {
+            signal: AbortSignal.timeout(7000),
+          })
+        } finally {
+          local.fr.destroy()
+          local.es.destroy()
+        }
+      }
+      if (!text?.trim()) throw new Error()
+      await repair({ code, hostKey, sequence, lang, text })
+    } catch (error) {
+      setProblem(
+        serviceError(error, "Could not retry. Enter a translation below.")
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+  const clip = useQuery(api.audio.channel, { code, lang })?.find(
     (c) => c.sequence === sequence
-  )?.status
+  )
+  const status = clip?.status
   useEffect(() => {
     if (status === "failed") report("AudioUnavailable")
   }, [status, sequence])
   if (!status) return null
+  if (status === "failed" && !line[lang]) {
+    const message = {
+      limit: "Groq request limit reached.",
+      access: "Groq denied access. Check the Convex API key.",
+      model: "Groq model unavailable. Check GROQ_MODEL.",
+      busy: "Groq is temporarily unavailable.",
+      other: "No usable translation returned.",
+    }[clip.translationFailure ?? "other"]
+    return (
+      <div>
+        <p role="alert">
+          {lang === "fr" ? "French" : "Spanish"} · {message}
+        </p>
+        <button
+          className="text-link"
+          disabled={busy}
+          onClick={() => void retry()}
+        >
+          {busy ? "Retrying…" : "Retry with browser translation"}
+        </button>
+        {problem && <p role="alert">{problem}</p>}
+        <details>
+          <summary>Enter translation manually</summary>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              void retry(String(new FormData(event.currentTarget).get("text")))
+            }}
+          >
+            <input
+              name="text"
+              required
+              maxLength={600}
+              aria-label={
+                lang === "fr" ? "French translation" : "Spanish translation"
+              }
+            />
+            <button className="outline" disabled={busy}>
+              Send translation
+            </button>
+          </form>
+        </details>
+      </div>
+    )
+  }
   return (
     <small className="muted">
       {lang === "fr" ? "French" : "Spanish"} audio · {status}{" "}

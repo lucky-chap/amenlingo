@@ -10,6 +10,7 @@ export const textFields = {
 export const publicRoom = {
   title: v.string(),
   ended: v.boolean(),
+  liveAudio: v.optional(v.string()),
   captions: v.array(v.object({ sequence: v.number(), ...textFields })),
 }
 
@@ -25,7 +26,15 @@ export const status = v.union(
   v.literal("unavailable"),
   v.literal("failed")
 )
+export const translationFailure = v.union(
+  v.literal("limit"),
+  v.literal("access"),
+  v.literal("model"),
+  v.literal("busy"),
+  v.literal("other")
+)
 export const metadata = {
+  translationFailure: v.optional(translationFailure),
   sequence: v.number(),
   capturedAt: v.number(),
   status,
@@ -51,6 +60,10 @@ export default defineSchema({
     roomId: v.id("rooms"),
     lang: language,
     file: v.optional(v.id("_storage")),
+    parts: v.optional(v.array(v.id("_storage"))),
+    inlineMp3: v.optional(v.bytes()),
+    translatedAt: v.optional(v.number()),
+    playableAt: v.optional(v.number()),
     attempts: v.number(),
   }).index("by_channel", ["roomId", "lang", "sequence"]),
 })

@@ -2,14 +2,24 @@ import { HOUR, MINUTE, RateLimiter } from "@convex-dev/rate-limiter"
 import { ConvexError, v } from "convex/values"
 import { components } from "./_generated/api"
 import type { MutationCtx, QueryCtx } from "./_generated/server"
+import { env } from "./_generated/server"
 import type { Doc } from "./_generated/dataModel"
+
+export function liveKitConfigured() {
+  return !!(
+    env.LIVEKIT_URL?.startsWith("wss://") &&
+    env.LIVEKIT_API_KEY &&
+    env.LIVEKIT_API_SECRET
+  )
+}
 
 export const limiter = new RateLimiter(components.rateLimiter, {
   create: { kind: "token bucket", rate: 60, period: HOUR, capacity: 12 },
   publish: { kind: "token bucket", rate: 90, period: MINUTE, capacity: 10 },
   token: { kind: "token bucket", rate: 4, period: MINUTE, capacity: 4 },
   totalTokens: { kind: "token bucket", rate: 30, period: HOUR, capacity: 8 },
-  original: { kind: "token bucket", rate: 65, period: MINUTE, capacity: 5 },
+  liveJoin: { kind: "token bucket", rate: 120, period: MINUTE, capacity: 120 },
+  original: { kind: "token bucket", rate: 65, period: MINUTE, capacity: 8 },
   translatedTurns: {
     kind: "token bucket",
     rate: 90,
