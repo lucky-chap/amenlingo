@@ -12,16 +12,12 @@ import { useConvexConnectionState, useMutation, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { HostSettings } from "@/components/host-settings"
 import { ScriptureSettings } from "./scripture-settings"
+import { useLanguagePacks } from "@/hooks/use-language-packs"
 import { useMicrophone } from "@/hooks/use-microphone"
 import { report } from "@/lib/report"
 import { storm } from "@/lib/sermons"
 import { serviceError, type Caption, type Words } from "@/lib/service"
-import {
-  installedTranslators,
-  loadTranslators,
-  translate,
-  type Translators,
-} from "@/lib/translation"
+import { loadTranslators, translate } from "@/lib/translation"
 
 export function Publisher({
   shutdownRef,
@@ -39,11 +35,8 @@ export function Publisher({
   const settings = useQuery(api.rooms.settings)
   const mic = useMicrophone(code, hostKey, isWebSocketConnected)
   useImperativeHandle(shutdownRef, () => mic.shutdown, [mic.shutdown])
-  const translators = useRef<Translators | null>(null)
-  const download = useRef<AbortController | null>(null)
-  const [mode, setMode] = useState<"off" | "loading" | "ready" | "manual">(
-    "off"
-  )
+  const { mode, missing, translators, download } = useLanguagePacks()
+  const [serverTyped, setServerTyped] = useState(false)
   const [pending, setPending] = useState(0)
   const [error, setError] = useState("")
   const [words, setWords] = useState<Words>({ en: "" })
@@ -51,60 +44,6 @@ export function Publisher({
   const [step, setStep] = useState(0)
   const queue = useRef(Promise.resolve())
   const backlog = useRef(0)
-
-  useEffect(
-    () => () => {
-      download.current?.abort()
-      translators.current?.fr.destroy()
-      translators.current?.es.destroy()
-    },
-    []
-  )
-
-  const installed = useRef<Partial<Translators>>({})
-  useEffect(() => {
-    if (!settings?.translation || mode !== "off") return
-    const controller = new AbortController()
-    void installedTranslators(controller.signal).then((packs) => {
-      if (controller.signal.aborted) {
-        packs.fr?.destroy()
-        packs.es?.destroy()
-      } else installed.current = packs
-    })
-    return () => {
-      controller.abort()
-      installed.current.fr?.destroy()
-      installed.current.es?.destroy()
-      installed.current = {}
-    }
-  }, [settings?.translation, mode])
-
-  async function toggleTranslation() {
-    if (mode === "ready" || mode === "loading") {
-      download.current?.abort()
-      translators.current?.fr.destroy()
-      translators.current?.es.destroy()
-      translators.current = null
-      setMode("off")
-      return
-    }
-    const controller = new AbortController()
-    download.current = controller
-    const timeout = window.setTimeout(() => {
-      controller.abort()
-      setMode("manual")
-    }, 90000)
-    controller.signal.onabort = () => clearTimeout(timeout)
-    setMode("loading")
-    try {
-      translators.current = await loadTranslators(controller.signal)
-      setMode("ready")
-    } catch {
-      if (!controller.signal.aborted) setMode("manual")
-    } finally {
-      clearTimeout(timeout)
-    }
-  }
 
   function send(
     input: Words,
@@ -115,21 +54,21 @@ export function Publisher({
     if (++backlog.current === 10) {
       mic.stop()
       setError(
-        "Mic stopped so pending captions can catch up. Restart when ready."
+        "Broadcast paused so pending captions can catch up. Start again when ready."
       )
     }
     setPending((count) => count + 1)
     // Start local translation immediately. Only publication needs to wait for
     // earlier turns, including any still awaiting a Convex acknowledgement.
     const browser = translators.current
-    const translation = translate(input, browser ?? installed.current)
+    const translation = translate(input, browser ?? {})
     queue.current = queue.current
       .then(async () => {
         if (backlog.current < 10) setError("")
         const text = await translation
         if (browser && (!text.fr || !text.es)) {
           setError(
-            "Some translations failed. Listeners will see English for the missing text."
+            "Some translations failed. Check the last caption and retry the missing language."
           )
         }
         await publish({
@@ -137,7 +76,7 @@ export function Publisher({
           hostKey,
           turnId,
           capturedAt,
-          browserTranslated: !!browser,
+          browserTranslated: !(typed && serverTyped && !browser),
           ...text,
         })
         if (typed) {
@@ -166,11 +105,38 @@ export function Publisher({
         <h2>Live captions</h2>
         <HostSettings />
         <ScriptureSettings code={code} hostKey={hostKey} />
+        <p className="hint" role="status">
+          {mode === "checking"
+            ? "Checking English to French and Spanish translation…"
+            : mode === "unsupported"
+              ? "Browser translation is unavailable. Use a supported desktop browser to start, or send typed captions below."
+              : mode === "loading"
+                ? "Preparing French and Spanish packs. Wait for both to finish before starting."
+                : mode === "download"
+                  ? `Download ${missing.length === 1 ? "the " + missing[0] + " pack" : "the French and Spanish packs"} before starting. Translation runs on this device.`
+                  : mode === "failed"
+                    ? "Could not prepare both language packs. Check your connection and available storage, then retry."
+                    : "Browser translation ready · English → French and Spanish"}
+        </p>
         <div className="actions">
+          {["download", "failed", "loading"].includes(mode) && (
+            <button className="outline" onClick={download}>
+              <Languages size={18} />
+              {mode === "loading"
+                ? "Cancel download"
+                : mode === "failed"
+                  ? "Retry language packs"
+                  : "Download language packs"}
+            </button>
+          )}
           <button
             className={mic.listening ? "danger" : "primary"}
             disabled={
-              !mic.listening && (!isWebSocketConnected || !settings?.speech)
+              !mic.listening &&
+              (!isWebSocketConnected ||
+                !settings?.speech ||
+                mode !== "ready" ||
+                pending > 0)
             }
             onClick={() =>
               mic.listening
@@ -181,29 +147,19 @@ export function Publisher({
             {mic.listening ? (
               <>
                 <MicOff size={18} />
-                Stop mic
+                Pause service
               </>
             ) : (
               <>
                 <Mic size={18} />
-                Start mic
+                Start service
               </>
             )}
           </button>
-          <button
-            className="outline"
-            disabled={pending > 0}
-            aria-pressed={mode === "ready"}
-            onClick={toggleTranslation}
-          >
-            <Languages size={18} />
-            {mode === "loading"
-              ? "Cancel download"
-              : mode === "ready"
-                ? "Auto-translate on"
-                : "Browser translation"}
-          </button>
         </div>
+        <p role="status" className="muted">
+          Transcription · {mic.status}
+        </p>
         {mic.audioState && (
           <div className="audio-source" role="status">
             <Radio size={17} aria-hidden />
@@ -218,9 +174,9 @@ export function Publisher({
               <p className="muted">
                 {mic.audioState === "clips" ? (
                   settings?.livekit === false ? (
-                    "LiveKit is off on this Convex backend. Check the LiveKit settings and restart the mic."
+                    "LiveKit is off on this Convex backend. Check the LiveKit settings and start the service again."
                   ) : (
-                    "LiveKit is unavailable for this session. English audio may lag."
+                    "LiveKit is unavailable. English continues in short clips and may lag."
                   )
                 ) : (
                   <>
@@ -250,19 +206,6 @@ export function Publisher({
         {mic.error && <p role="alert">{mic.error}</p>}
         {mic.listening && (
           <p className="draft">{mic.draft || "Listening for English…"}</p>
-        )}
-        {settings && isWebSocketConnected && (
-          <p role="status" className="hint">
-            {mode === "manual"
-              ? "Browser translation unavailable. Add translations by hand or use a sample line."
-              : mode === "ready"
-                ? "This browser translates English into French and Spanish. Manual translations take priority."
-                : mode === "loading"
-                  ? "Preparing French and Spanish language packs…"
-                  : settings.translation
-                    ? "Installed browser packs translate first. Groq fills missing languages. Manual translations take priority."
-                    : "This backend has no Groq key. Use browser translation or add French and Spanish captions manually."}
-          </p>
         )}
         <form
           onSubmit={(e) => {
@@ -304,6 +247,16 @@ export function Publisher({
             maxLength={600}
             required
           />
+          {settings?.translation && mode !== "ready" && (
+            <label>
+              <input
+                type="checkbox"
+                checked={serverTyped}
+                onChange={(e) => setServerTyped(e.target.checked)}
+              />{" "}
+              Use Groq for missing translations of typed captions
+            </label>
+          )}
           <details>
             <summary>
               {words.fr || words.es

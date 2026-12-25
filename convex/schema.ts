@@ -14,6 +14,8 @@ export const scriptureSettings = v.object({
   es: v.string(),
 })
 export const publicRoom = {
+  referenceRevision: v.optional(v.number()),
+  referenceTurns: v.optional(v.array(v.number())),
   earlierReferences: v.optional(v.array(v.string())),
   scripture: v.optional(scriptureSettings),
   title: v.string(),
@@ -51,6 +53,12 @@ export const metadata = {
 export default defineSchema({
   rooms: defineTable({
     ...publicRoom,
+    referenceCursor: v.optional(
+      v.object({
+        context: v.optional(v.string()),
+        tail: v.optional(v.string()),
+      })
+    ),
     code: v.string(),
     hostKey: v.string(),
     speechUntil: v.optional(v.number()),

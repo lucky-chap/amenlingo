@@ -4,7 +4,10 @@ import { report } from "./report"
 
 export type FinalTurn = (text: string, id: string, capturedAt: number) => void
 export type MicAudio = "connecting" | "livekit" | "clips"
+export type TranscriptionStatus =
+  "Idle" | "Connecting" | "Live" | "Reconnecting" | "Offline" | "Finishing"
 type Callbacks = {
+  status?: (status: TranscriptionStatus) => void
   token: () => Promise<{
     token: string
     streamId: string
@@ -34,6 +37,11 @@ export function microphone(callbacks: Callbacks) {
   let stopping = false
   let closed = false
   let retries = 0
+  let online = true
+  let generation = 0
+  let interruptedAt: number | undefined
+  let relayRetry: number | undefined
+  let stableSince = 0
   let uploads: ReturnType<typeof originalUploads> | undefined
   let closeRelay: (() => void) | undefined
   let flush = () => {}
@@ -55,6 +63,7 @@ export function microphone(callbacks: Callbacks) {
     uploads?.cancel()
     socket?.close()
     socket = undefined
+    callbacks.status?.("Idle")
     callbacks.done()
   }
 
@@ -64,6 +73,8 @@ export function microphone(callbacks: Callbacks) {
       return
     }
     stopping = true
+    callbacks.status?.("Finishing")
+    clearTimeout(relayRetry)
     callbacks.audioState?.(undefined)
     closeRelay?.()
     clearTimeout(timer)
@@ -112,27 +123,49 @@ export function microphone(callbacks: Callbacks) {
   function recover() {
     if (stopping) return waitForUploads()
     clearTimeout(timer)
+    clearTimeout(relayRetry)
+    generation++
+    const previous = socket
+    socket = undefined
+    previous?.close()
     closeRelay?.()
     closeRelay = undefined
     callbacks.audioState?.(undefined)
     if (processor) processor.port.onmessage = null
     flush()
     flush = () => {}
-    socket = undefined
+    interruptedAt ??= Date.now()
+    if (stableSince && Date.now() - stableSince >= 60000) retries = 0
+    stableSince = 0
+    if (!online) {
+      callbacks.status?.("Offline")
+      callbacks.draft("Offline. Waiting for the connection…")
+      return
+    }
+    callbacks.status?.("Reconnecting")
     if (++retries > 3)
-      return fail("Speech disconnected. Restart the mic or type below.")
-    callbacks.error("Reconnecting the mic. Some speech may be missing.")
+      return fail("Speech disconnected. Start the service again or type below.")
+    callbacks.error(
+      "Reconnecting transcription. Speech during the interruption may be missing."
+    )
     callbacks.draft("Reconnecting…")
     timer = window.setTimeout(connect, 1000 * 2 ** (retries - 1))
   }
 
+  function setConnected(connected: boolean) {
+    if (stopping || connected === online) return
+    online = connected
+    if (!processor) return
+    recover()
+  }
   async function connect() {
-    if (stopping) return
+    if (stopping || !online) return
+    const attempt = ++generation
     try {
       uploads?.cancel()
       const start = Date.now()
       const { token, streamId, seconds, livekit } = await callbacks.token()
-      if (stopping) return
+      if (stopping || attempt !== generation) return
       deadline = Math.min(deadline, start + seconds * 1000)
       const params = new URLSearchParams({
         token,
@@ -186,7 +219,9 @@ export function microphone(callbacks: Callbacks) {
           clearTimeout(timer)
           if (retries)
             callbacks.error("Mic reconnected. Check the last caption for gaps.")
-          began = lastFrame = Date.now()
+          interruptedAt = undefined
+          callbacks.status?.("Live")
+          began = stableSince = lastSpeech = lastFrame = Date.now()
           callbacks.draft("")
           let relaying = false
           callbacks.audioState?.(
@@ -194,22 +229,39 @@ export function microphone(callbacks: Callbacks) {
           )
           if (livekit && callbacks.relay) {
             relaying = true
-            closeRelay = callbacks.relay(
-              stream!.getAudioTracks()[0],
-              streamId,
-              () => {
-                if (stopping || socket !== ws) return
-                relaying = false
-                callbacks.audioState?.("clips")
-                callbacks.audioNotice(
-                  "LiveKit connection failed. English continues in short clips. Restart the mic to retry."
-                )
-              },
-              () => {
-                if (!stopping && socket === ws && relaying)
-                  callbacks.audioState?.("livekit")
-              }
-            )
+            const relay = callbacks.relay
+            let attempts = 0
+            function publishTrack() {
+              if (stopping || socket !== ws) return
+              let failed = false
+              closeRelay = relay(
+                stream!.getAudioTracks()[0],
+                streamId,
+                () => {
+                  if (failed || stopping || socket !== ws) return
+                  failed = true
+                  relaying = false
+                  callbacks.audioState?.("clips")
+                  callbacks.audioNotice(
+                    "LiveKit disconnected. English continues in short clips."
+                  )
+                  if (++attempts <= 3)
+                    relayRetry = window.setTimeout(
+                      publishTrack,
+                      5000 * attempts
+                    )
+                },
+                () => {
+                  if (!failed && !stopping && socket === ws) {
+                    relaying = true
+                    offset = 0
+                    callbacks.audioNotice("")
+                    callbacks.audioState?.("livekit")
+                  }
+                }
+              )
+            }
+            publishTrack()
           }
           processor!.port.onmessage = ({ data }: { data: ArrayBuffer }) => {
             if (stopping || ws.readyState !== WebSocket.OPEN) return
@@ -293,7 +345,8 @@ export function microphone(callbacks: Callbacks) {
           ws.close()
       }
     } catch {
-      if (stopping) return
+      if (stopping || attempt !== generation) return
+      if (retries > 0) return recover()
       fail(
         "Could not start a speech session. Check the connection, provider setup and session limit, or type below."
       )
@@ -301,6 +354,7 @@ export function microphone(callbacks: Callbacks) {
   }
 
   async function start() {
+    callbacks.status?.("Connecting")
     window.addEventListener("pagehide", leave)
     try {
       context = new AudioContext({ sampleRate: 16000 })
@@ -335,7 +389,12 @@ export function microphone(callbacks: Callbacks) {
         const now = Date.now()
         if (now >= deadline)
           fail("Speech time is up. Continue with typed captions.")
-        else if (now - lastFrame > 30000)
+        else if (interruptedAt !== undefined) {
+          if (now - interruptedAt >= 60000)
+            fail(
+              "Still offline after a minute. Start the service again when connected."
+            )
+        } else if (now - lastFrame > 30000)
           fail("Microphone stalled. Restart when connected.")
         else if (now - lastSpeech >= 120000)
           fail(
@@ -358,7 +417,8 @@ export function microphone(callbacks: Callbacks) {
           )
         }
       }, 1000)
-      await connect()
+      if (online) await connect()
+      else recover()
     } catch (error) {
       fail(
         error instanceof DOMException && error.name === "NotAllowedError"
@@ -367,5 +427,5 @@ export function microphone(callbacks: Callbacks) {
       )
     }
   }
-  return { start, stop }
+  return { start, stop, setConnected }
 }

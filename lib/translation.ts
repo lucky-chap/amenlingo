@@ -38,25 +38,25 @@ export async function loadTranslators(signal: AbortSignal) {
 
 export type Translators = Awaited<ReturnType<typeof loadTranslators>>
 
-// Only use installed packs automatically. Leave missing languages to Groq.
-export async function installedTranslators(signal: AbortSignal) {
+// Checking availability must never initiate a download.
+export async function packAvailability(): Promise<string[] | null> {
   const factory = (window as Window & { Translator?: Factory }).Translator
-  const ready: Partial<Translators> = {}
-  await Promise.all(
-    (["fr", "es"] as const).map(async (targetLanguage) => {
-      const pair = { sourceLanguage: "en", targetLanguage } as const
-      try {
-        if ((await factory?.availability?.(pair)) !== "available" || !factory)
-          return
-        const translator = await factory.create({ ...pair, signal })
-        if (signal.aborted) translator.destroy()
-        else ready[targetLanguage] = translator
-      } catch {
-        // Unsupported browsers continue with server translation.
-      }
-    })
-  )
-  return ready
+  if (!factory?.create) return null
+  const languages = ["fr", "es"] as const
+  const names = { fr: "French", es: "Spanish" }
+  try {
+    const status = await Promise.all(
+      languages.map((targetLanguage) =>
+        factory.availability?.({ sourceLanguage: "en", targetLanguage })
+      )
+    )
+    if (status.includes("unavailable")) return null
+    return languages
+      .filter((_, i) => status[i] !== "available")
+      .map((lang) => names[lang])
+  } catch {
+    return null
+  }
 }
 
 // A single missing language must never block the other two.

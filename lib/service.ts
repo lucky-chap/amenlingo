@@ -1,8 +1,12 @@
 import { ConvexError } from "convex/values"
 import type { FunctionReturnType } from "convex/server"
-import type { api } from "@/convex/_generated/api"
+import type { api } from "../convex/_generated/api"
 
-export type Room = NonNullable<FunctionReturnType<typeof api.rooms.watch>>
+type WatchedRoom = NonNullable<FunctionReturnType<typeof api.rooms.watch>>
+// Older backends and the offline demo have no Scripture revision.
+export type Room = Omit<WatchedRoom, "referenceRevision"> & {
+  referenceRevision?: number
+}
 export type Caption = Room["captions"][number]
 export type Words = Omit<Caption, "sequence">
 export type Language = keyof Words

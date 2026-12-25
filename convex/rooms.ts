@@ -2,7 +2,7 @@ import { HOUR } from "@convex-dev/rate-limiter"
 import { ConvexError, v } from "convex/values"
 import { internal } from "./_generated/api"
 import { env, internalMutation, mutation, query } from "./_generated/server"
-import { editionFor, parsePin, label, passages } from "../lib/scripture"
+import { editionFor, parsePin, label, scan, settleMs } from "../lib/scripture"
 import { publicRoom, textFields, scriptureSettings } from "./schema"
 import {
   activeRoom,
@@ -78,8 +78,11 @@ export const watch = query({
       title,
       ended,
       captions,
+      // Zero means detection is active but there have been no edits or hits yet.
+      referenceRevision: room.referenceRevision ?? 0,
       ...(room.earlierReferences && {
         earlierReferences: room.earlierReferences,
+        referenceTurns: room.referenceTurns,
       }),
       ...(room.scripture ? { scripture: room.scripture } : {}),
       ...(room.liveAudio && !ended ? { liveAudio: room.liveAudio } : {}),
@@ -101,8 +104,87 @@ export const setScripture = mutation({
     if (pin && !passage)
       throw new ConvexError("Enter a reference like John 3:16 or Mark 4:35-41.")
     await ctx.db.patch(room._id, {
+      ...record(room, passage ? [label(passage, "en")] : [], 0),
+      ...(passage
+        ? { referenceCursor: { context: label(passage, "en") } }
+        : {}),
       scripture: { ...scripture, pin: passage ? label(passage, "en") : "" },
     })
+    return null
+  },
+})
+
+type History = {
+  earlierReferences?: string[]
+  referenceTurns?: number[]
+  referenceRevision?: number
+}
+function record(room: History, names: string[], turn: number, remove?: string) {
+  const history = new Map(
+    (room.earlierReferences ?? []).map((name, i) => [
+      name,
+      room.referenceTurns?.[i] ?? 0,
+    ])
+  )
+  if (remove) history.delete(remove)
+  for (const name of names) {
+    history.delete(name)
+    history.set(name, turn)
+  }
+  // Keep the room document bounded even under continuous manual additions.
+  const entries = [...history].slice(-4096)
+  return {
+    earlierReferences: entries.map(([name]) => name),
+    referenceTurns: entries.map(([, seq]) => seq),
+    referenceRevision: (room.referenceRevision ?? 0) + 1,
+  }
+}
+export const editReference = mutation({
+  args: { ...host, remove: v.optional(v.string()), replacement: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { code, hostKey, remove, replacement }) => {
+    const room = await activeRoom(ctx, code, hostKey)
+    const p = replacement.length <= 80 ? parsePin(replacement) : undefined
+    if (
+      (replacement && !p) ||
+      (!p && !remove) ||
+      (remove && !room.earlierReferences?.includes(remove))
+    )
+      throw new ConvexError("Check the reference and try again.")
+    const name = p ? label(p, "en") : ""
+    const current = room.earlierReferences?.at(-1)
+    const pinned = room.scripture && room.scripture.pin === remove
+    await ctx.db.patch("rooms", room._id, {
+      ...record(room, name ? [name] : [], 0, remove),
+      ...(pinned ? { scripture: { ...room.scripture!, pin: name } } : {}),
+      ...(!remove || remove === current
+        ? { referenceCursor: name ? { context: name } : {} }
+        : {}),
+    })
+    return null
+  },
+})
+
+export const settleReference = internalMutation({
+  args: { id: v.id("rooms"), sequence: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { id, sequence }) => {
+    const room = await ctx.db.get("rooms", id)
+    if (
+      !room?.referenceCursor?.tail ||
+      room.captions.at(-1)?.sequence !== sequence
+    )
+      return null
+    const { found, cursor } = scan("", room.referenceCursor)
+    if (found.length)
+      await ctx.db.patch("rooms", id, {
+        referenceCursor: cursor,
+        ...record(
+          room,
+          found.map((p) => label(p, "en")),
+          sequence
+        ),
+      })
     return null
   },
 })
@@ -150,22 +232,21 @@ export const publish = mutation({
       fr: fr?.trim() || undefined,
       es: es?.trim() || undefined,
     }
-    // Save only canonical references as their source captions leave the window.
-    const references = new Set(room.earlierReferences)
-    if (room.captions.length === 24) {
-      const first = room.captions.slice(0, 4)
-      const remaining = new Set(
-        passages(first.slice(1), sequence).map((p) => p.id)
-      )
-      for (const p of passages(first, sequence).reverse()) {
-        if (remaining.has(p.id)) continue
-        const name = label(p, "en")
-        references.delete(name)
-        references.add(name)
-      }
-    }
+    const { found, cursor } = scan(caption.en, room.referenceCursor, true)
+    if (cursor.tail && scan("", cursor).found.length)
+      await ctx.scheduler.runAfter(settleMs, internal.rooms.settleReference, {
+        id: room._id,
+        sequence,
+      })
     await ctx.db.patch("rooms", room._id, {
-      ...(references.size && { earlierReferences: [...references].slice(-64) }),
+      referenceCursor: cursor,
+      ...(found.length
+        ? record(
+            room,
+            found.map((p) => label(p, "en")),
+            sequence
+          )
+        : {}),
       captions: [...room.captions.slice(-23), caption],
     })
     const automatic = !!env.GROQ_API_KEY && !browserTranslated

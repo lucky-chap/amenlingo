@@ -109,10 +109,14 @@ function Entry({
   lang,
   edition,
   pinned,
-}: Props & { pinned: boolean }) {
-  const [open, setOpen] = useState(false)
+  current,
+}: Props & { pinned: boolean; current: boolean }) {
+  const [open, setOpen] = useState(current)
   return (
-    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
       <summary>
         {pinned && copy[lang].pin + " · "}
         {label(passage, lang)}
@@ -161,12 +165,17 @@ export function Scripture({
     preference && Object.hasOwn(editions[lang], preference) ? preference : ""
   const edition = editionFor(lang, chosen, service)
   const pin = parsePin(settings?.pin ?? "")
-  const refs = passages(captions, through).filter((p) => p.id !== pin?.id)
+  const refs = earlier
+    ? []
+    : passages(captions, through).filter((p) => p.id !== pin?.id)
   if (pin) refs.unshift(pin)
   const seen = new Set(refs.map((p) => p.id))
   for (const name of earlier?.slice().reverse() ?? []) {
     const p = parsePin(name)
-    if (p && !seen.has(p.id)) refs.push(p)
+    if (p && !seen.has(p.id)) {
+      refs.push(p)
+      seen.add(p.id)
+    }
   }
   if (!refs.length) return null
   return (
@@ -199,9 +208,10 @@ export function Scripture({
           ))}
         </select>
       </label>
-      {refs.map((p) => (
+      {refs.map((p, i) => (
         <Entry
-          key={p.id}
+          current={i === 0}
+          key={p.id + String(i === 0)}
           edition={edition}
           pinned={pin?.id === p.id}
           passage={p}

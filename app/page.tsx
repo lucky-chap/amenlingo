@@ -12,7 +12,23 @@ export default function Page() {
   const [error, setError] = useState(false)
   return (
     <div className="home">
-      <div className="landscape" aria-hidden="true" />
+      <svg
+        className="waves"
+        viewBox="0 0 1440 240"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+        fill="none"
+        stroke="currentColor"
+      >
+        {Array.from({ length: 28 }, (_, i) => (
+          <path
+            key={i}
+            vectorEffect="non-scaling-stroke"
+            strokeWidth="0.8"
+            d={`M0 ${30 + i * 7} C380 ${20 + i * 12} 450 ${350 - i * 8} 850 ${170 + i * 3} S1240 ${-35 + i * 11} 1440 ${80 + i * 5}`}
+          />
+        ))}
+      </svg>
       <Header home />
       <main className="welcome">
         <h1>
@@ -57,7 +73,7 @@ export default function Page() {
           )}
         </form>
         <Link href="/demo" className="sample">
-          <CirclePlay size={23} />
+          <CirclePlay size={18} />
           Try a sample sermon
         </Link>
       </main>

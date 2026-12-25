@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { Moon, Radio, Sun } from "lucide-react"
+import { AudioLines, Moon, Radio, Sun } from "lucide-react"
 import { useTheme } from "next-themes"
 
 export function Header({ home = false }: { home?: boolean }) {
@@ -9,7 +9,7 @@ export function Header({ home = false }: { home?: boolean }) {
   return (
     <header className="header">
       <Link href="/" className="brand">
-        <span className="mark" />
+        <AudioLines className="mark" aria-hidden />
         SermonBridge
       </Link>
       <nav>

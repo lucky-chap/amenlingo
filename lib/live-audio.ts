@@ -1,13 +1,17 @@
+import { decodeReference, topic, type Announcement } from "./reference-packet"
 type Ticket = { url: string; token: string; seconds: number }
 type Options = {
   ticket: () => Promise<Ticket>
   failed: () => void
 } & (
   | {
+      sender: { current: ((a: Announcement) => void) | null }
       track: MediaStreamTrack
       published: (active: boolean) => Promise<boolean>
     }
   | {
+      receive: (a: Announcement) => void
+      audio: boolean
       listen: (track: MediaStreamTrack | null) => void
     }
 )
@@ -31,7 +35,9 @@ export function openLiveAudio(options: Options) {
     clone?.stop()
     stopRoom()
     if ("listen" in options) options.listen(null)
-    else if (announced) void options.published(false).catch(() => {})
+    else options.sender.current = null
+    if ("track" in options && announced)
+      void options.published(false).catch(() => {})
   }
   function fail() {
     if (closed) return
@@ -52,6 +58,10 @@ export function openLiveAudio(options: Options) {
     }
     room.on(RoomEvent.Disconnected, fail)
     if ("listen" in options) {
+      room.on(RoomEvent.DataReceived, (data, participant, _kind, channel) => {
+        const packet = decodeReference(data, participant?.identity, channel)
+        if (!closed && packet) options.receive(packet)
+      })
       room.on(RoomEvent.TrackSubscribed, (track, _publication, participant) => {
         if (
           closed ||
@@ -80,14 +90,23 @@ export function openLiveAudio(options: Options) {
       })
       room.on(RoomEvent.TrackSubscriptionFailed, fail)
     }
-    await room.connect(url, token, { autoSubscribe: "listen" in options })
+    await room.connect(url, token, {
+      autoSubscribe: "listen" in options && options.audio,
+    })
     if (closed) return stopRoom()
+    if ("listen" in options && !options.audio) clearTimeout(setup)
     if ("track" in options) {
       clone = options.track.clone()
       await room.localParticipant.publishTrack(clone, {
         source: Track.Source.Microphone,
       })
       if (closed) return
+      options.sender.current = (a) => {
+        const bytes = new TextEncoder().encode(JSON.stringify(a))
+        void room.localParticipant
+          .publishData(bytes, { reliable: true, topic })
+          .catch(() => {})
+      }
       announced = true
       if (!(await options.published(true))) return fail()
       clearTimeout(setup)

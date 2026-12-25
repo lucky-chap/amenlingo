@@ -1,9 +1,11 @@
 "use client"
+import type { Announcement } from "@/lib/reference-packet"
 
 import { useState, useSyncExternalStore } from "react"
 import { Minus, Plus } from "lucide-react"
 import { Player } from "@/lib/player"
 import { Channel } from "./channel"
+import { serviceReferences } from "@/lib/scripture"
 import { Scripture } from "./scripture"
 import { useSpeech } from "@/hooks/use-speech"
 import {
@@ -66,6 +68,7 @@ export function Reader({
   code: string
   connected: boolean
 }) {
+  const [packet, receive] = useState<Announcement>()
   const [lang, setLang] = useState<Language>("en")
   const [player] = useState(() => new Player())
   const [firstTurn, setFirstTurn] = useState(0)
@@ -78,6 +81,14 @@ export function Reader({
   return (
     <ReaderView
       room={room}
+      live
+      packet={
+        room.liveAudio &&
+        packet &&
+        packet.revision > (room.referenceRevision ?? 0)
+          ? packet
+          : undefined
+      }
       lang={lang}
       connected={connected}
       firstTurn={firstTurn}
@@ -99,6 +110,7 @@ export function Reader({
             code={code}
             player={player}
             liveAudio={room.liveAudio}
+            receive={receive}
             firstTurn={firstTurn}
             captions={room.captions}
             lang={lang}
@@ -123,6 +135,8 @@ export function ReaderView({
   audio,
   channel,
   controls,
+  live = false,
+  packet,
 }: {
   room: Room
   lang: Language
@@ -132,6 +146,8 @@ export function ReaderView({
   playingTurn?: number
   audio: React.ReactNode
   channel?: React.ReactNode
+  live?: boolean
+  packet?: Announcement
   controls?: React.ReactNode
 }) {
   const [size, setSize] = useState(1)
@@ -224,11 +240,23 @@ export function ReaderView({
         </div>
         {controls}
       </div>
-      {(room.captions.length > 0 || room.scripture?.pin) && (
+      {(room.captions.length > 0 ||
+        room.scripture?.pin ||
+        !!room.earlierReferences?.length ||
+        packet) && (
         <Scripture
           settings={room.scripture}
           captions={room.captions}
-          earlier={room.earlierReferences}
+          earlier={
+            live
+              ? [
+                  ...serviceReferences(room, playingTurn),
+                  ...(packet && (!playingTurn || packet.turn <= playingTurn)
+                    ? packet.references
+                    : []),
+                ]
+              : undefined
+          }
           through={playingTurn ?? room.captions.at(-1)?.sequence ?? 0}
           lang={lang}
           size={size}

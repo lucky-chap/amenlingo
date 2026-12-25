@@ -54,6 +54,7 @@ function setup() {
     upload: vi.fn<(clip: { chunk: number }) => Promise<null>>(async () => null),
     audioNotice: vi.fn(),
     audioState: vi.fn(),
+    status: vi.fn(),
     final: vi.fn(),
     draft: vi.fn(),
     error: vi.fn(),
@@ -337,6 +338,11 @@ test("LiveKit reuses the microphone, bypasses uploads and falls back without sto
   expect(callbacks.audioState).toHaveBeenLastCalledWith("clips")
   feedSeconds(1)
   expect(callbacks.upload).toHaveBeenCalledOnce()
+  await vi.advanceTimersByTimeAsync(5000)
+  ready()
+  expect(callbacks.audioState).toHaveBeenLastCalledWith("livekit")
+  feedSeconds(1)
+  expect(callbacks.upload).toHaveBeenCalledOnce()
   mic.stop(true)
   expect(callbacks.audioState).toHaveBeenLastCalledWith(undefined)
   expect(close).toHaveBeenCalledOnce()
@@ -418,4 +424,59 @@ test("quiet pauses and isolated noise do not trigger warnings or translate non-s
     expect.any(Number)
   )
   mic.stop(true)
+})
+
+test("offline recovery reuses capture, rejects stale finals and ignores duplicate updates", async () => {
+  const mic = setup()
+  await mic.start()
+  expect(mic.status).toHaveBeenLastCalledWith("Connecting")
+  const old = sockets[0]
+  old.event({ type: "Begin" })
+  expect(mic.status).toHaveBeenLastCalledWith("Live")
+  const turn = {
+    type: "Turn",
+    turn_order: 0,
+    transcript: "Genesis chapter two verse three",
+    end_of_turn: true,
+  }
+  mic.setConnected(false)
+  expect(mic.status).toHaveBeenLastCalledWith("Offline")
+  old.event(turn)
+  await vi.advanceTimersByTimeAsync(35000)
+  expect(mic.token).toHaveBeenCalledOnce()
+  expect(mic.final).not.toHaveBeenCalled()
+  mic.setConnected(true)
+  mic.setConnected(true)
+  expect(mic.status).toHaveBeenLastCalledWith("Reconnecting")
+  await vi.advanceTimersByTimeAsync(1000)
+  const fresh = sockets[1]
+  fresh.event({ type: "Begin" })
+  expect(mic.status).toHaveBeenLastCalledWith("Live")
+  fresh.event(turn)
+  fresh.event(turn)
+  old.event(turn)
+  expect(mic.final).toHaveBeenCalledOnce()
+  expect(mic.token).toHaveBeenCalledTimes(2)
+  mic.stop(true)
+  expect(mic.status).toHaveBeenLastCalledWith("Idle")
+})
+test("pausing while offline prevents automatic restart", async () => {
+  const mic = setup()
+  await mic.start()
+  sockets[0].event({ type: "Begin" })
+  mic.setConnected(false)
+  mic.stop(true)
+  mic.setConnected(true)
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(mic.token).toHaveBeenCalledOnce()
+  expect(mic.done).toHaveBeenCalledOnce()
+})
+test("a prolonged outage releases the microphone", async () => {
+  const mic = setup()
+  await mic.start()
+  sockets[0].event({ type: "Begin" })
+  mic.setConnected(false)
+  await vi.advanceTimersByTimeAsync(61000)
+  expect(mic.error).toHaveBeenCalledWith(expect.stringMatching(/offline/))
+  expect(mic.done).toHaveBeenCalledOnce()
 })

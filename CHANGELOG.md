@@ -1,6 +1,23 @@
 # SermonBridge changelog
 
+## 2026-12-25
+
+- Centered the join form and simplified navigation, host panels and language selection in both themes. Shorter caption panels bring Scripture closer to playback controls.
+
 ## 2026-12-24
+
+- Start service now requires local French and Spanish translation packs. Installed packs load automatically. LiveKit starts with speech and retries after failure. Pause service keeps the room open.
+- Added transcription state, bounded automatic recovery and host-only hints for invalid or incomplete Scripture. Groq is opt-in for typed captions when browser translation is unavailable.
+- Verified 200 tests, both typechecks, lint, production build and a simulated Chromium rehearsal at 375 px.
+
+- Fixed shared room type resolution in Convex and included the backend configuration in `npm run typecheck`.
+
+- Restored browser detection for older Convex rooms and surfaced the latest reference on the host. Verified Genesis 2:3 in English and French with live GetBible responses and simulated room versions.
+
+- Extended deterministic detection to cover abbreviations, selected recognition errors, lists, split numbers and contextual navigation. Added annotated transcript replay.
+- Added reliable LiveKit Scripture announcements, Convex history for late joiners, host additions, corrections and dismissals. Current passages open automatically.
+- Restricted the reader to seven GetBible modules marked public domain and documented source metadata, defaults and numbering checks in README.md.
+- Verified 194 tests, typechecking, lint, production build and the demo in Chromium with live GetBible. Live preaching and multi-device delivery remain unverified.
 
 - Prefer installed host language packs independently before calling Groq and clarify the French rate limit warning.
 - Recognize spoken chapter and verse pairs and immediate verse follow-ups. Keep up to 64 earlier citations and show references even when translated captions are missing.

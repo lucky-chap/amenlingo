@@ -10,8 +10,9 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
+    "replay": "vitest run tests/replay.test.ts --silent=false --reporter=verbose",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p convex/tsconfig.json"
   },
   "dependencies": {
     "@convex-dev/rate-limiter": "^0.5.0",

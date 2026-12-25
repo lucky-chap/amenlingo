@@ -18,11 +18,13 @@ export function HostSettings() {
         ? "Connecting…"
         : !settings
           ? "Checking audio and translation…"
-          : `Mic ${settings.speech ? "enabled" : "unavailable"} · Groq translation ${settings.translation ? "enabled" : "off"}`}
+          : `Mic ${settings.speech ? "enabled" : "unavailable"}`}
       {isWebSocketConnected &&
         settings &&
         settings.livekit !== undefined &&
-        (settings.livekit ? " · LiveKit configured" : " · LiveKit off")}
+        (settings.livekit
+          ? " · LiveKit enabled"
+          : " · LiveKit off · Short clips available")}
     </p>
   )
 }

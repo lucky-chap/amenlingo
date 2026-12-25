@@ -42,7 +42,7 @@ export const join = action({
       room: args.streamId,
       canPublish: publish,
       canSubscribe: !publish,
-      canPublishData: false,
+      canPublishData: publish,
       ...(publish ? { canPublishSources: [TrackSource.MICROPHONE] } : {}),
     })
     return { url, token: await token.toJwt(), seconds }

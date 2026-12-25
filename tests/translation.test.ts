@@ -1,5 +1,9 @@
 import { expect, test, vi } from "vitest"
-import { installedTranslators, translate } from "../lib/translation"
+import {
+  packAvailability,
+  loadTranslators,
+  translate,
+} from "../lib/translation"
 import { storm, neighbor } from "../lib/sermons"
 
 const translator = (value: string) => ({
@@ -59,8 +63,8 @@ test("the storm sermon includes the reading, negations and closing prayer", () =
   expect(transcript).toMatch(/Amen. And amen\.$/)
 })
 
-test("installed French works without downloading Spanish or blocking server fallback", async () => {
-  const create = vi.fn(async () => translator("Bonjour"))
+test("a missing pack is reported without prompting or starting a download", async () => {
+  const create = vi.fn(async () => translator("ok"))
   vi.stubGlobal("window", {
     Translator: {
       availability: async ({ targetLanguage }: { targetLanguage: string }) =>
@@ -69,12 +73,33 @@ test("installed French works without downloading Spanish or blocking server fall
     },
   })
   try {
-    const packs = await installedTranslators(new AbortController().signal)
-    expect(create).toHaveBeenCalledOnce()
-    expect(await translate({ en: "Hello" }, packs)).toEqual({
-      en: "Hello",
-      fr: "Bonjour",
+    expect(await packAvailability()).toEqual(["Spanish"])
+    expect(create).not.toHaveBeenCalled()
+    const packs = await loadTranslators(new AbortController().signal)
+    expect(packs.fr).toBeDefined()
+    expect(packs.es).toBeDefined()
+    expect(create).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+test("unsupported browsers and failed downloads cannot report ready", async () => {
+  vi.stubGlobal("window", {})
+  const fr = translator("bonjour")
+  try {
+    expect(await packAvailability()).toBeNull()
+    vi.stubGlobal("window", {
+      Translator: {
+        create: vi
+          .fn()
+          .mockResolvedValueOnce(fr)
+          .mockRejectedValueOnce(Error("offline")),
+      },
     })
+    await expect(
+      loadTranslators(new AbortController().signal)
+    ).rejects.toThrow()
+    expect(fr.destroy).toHaveBeenCalledOnce()
   } finally {
     vi.unstubAllGlobals()
   }

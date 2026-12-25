@@ -30,6 +30,7 @@ test("the join code reveals only public data, even after a caption", async () =>
   await t.mutation(publish, { ...host, ...words })
   expect(await t.query(watch, { code: host.code })).toEqual({
     title: "Welcome",
+    referenceRevision: 0,
     ended: false,
     captions: [{ sequence: 1, ...words }],
   })
@@ -149,4 +150,104 @@ test("a split citation survives eviction without retaining the old caption", asy
   const room = await t.query(watch, { code: host.code })
   expect(room?.earlierReferences).toEqual(["John 3:16"])
   expect(room?.captions.every((c) => c.en === "Next")).toBe(true)
+})
+
+test("operator actions survive a fresh subscription and reset follow-up context", async () => {
+  const t = setup()
+  const host = await t.mutation(create, { title: "Test" })
+  const args = { code: host.code }
+  const edit = api.rooms.editReference
+  const read = async () => (await t.query(watch, args))?.earlierReferences
+  await t.mutation(publish, { ...host, en: "John 3:16", turnId: "mic:0" })
+  await t.mutation(publish, { ...host, en: "John 3:17", turnId: "mic:0" })
+  expect(await read()).toEqual(["John 3:16"])
+  await expect(
+    t.mutation(edit, { ...host, hostKey: "bad", replacement: "Romans 8:28" })
+  ).rejects.toThrow()
+  await expect(
+    t.mutation(edit, { ...host, replacement: "John 3:40" })
+  ).rejects.toThrow()
+  await t.mutation(edit, {
+    ...host,
+    remove: "John 3:16",
+    replacement: "Romans 8:28",
+  })
+  await t.mutation(publish, { ...host, en: "the next verse" })
+  expect(await read()).toEqual(["Romans 8:28", "Romans 8:29"])
+  await t.mutation(edit, { ...host, remove: "Romans 8:29", replacement: "" })
+  await t.mutation(publish, { ...host, en: "verse 30" })
+  expect(await read()).toEqual(["Romans 8:28"])
+  await t.mutation(edit, { ...host, replacement: "Psalm 119:1" })
+  expect(await read()).toEqual(["Romans 8:28", "Psalms 119:1"])
+})
+test("unfinished chapter and compound number never flash during a split", async () => {
+  const t = setup()
+  const host = await t.mutation(create, { title: "Test" })
+  for (const en of ["John chapter three", "verse thirty"]) {
+    await t.mutation(publish, { ...host, en })
+    expect(
+      (await t.query(watch, { code: host.code }))?.earlierReferences
+    ).toBeUndefined()
+  }
+  await t.mutation(publish, { ...host, en: "six" })
+  vi.advanceTimersByTime(1900)
+  await t.finishInProgressScheduledFunctions()
+  expect(
+    (await t.query(watch, { code: host.code }))?.earlierReferences
+  ).toEqual(["John 3:36"])
+  await t.mutation(publish, { ...host, en: "chapter four" })
+  vi.advanceTimersByTime(1900)
+  await t.finishInProgressScheduledFunctions()
+  expect(
+    (await t.query(watch, { code: host.code }))?.earlierReferences
+  ).toEqual(["John 3:36", "John 4"])
+})
+
+import { serviceReferences } from "../lib/scripture"
+test("Genesis 2:3 reaches French listeners with either backend and stays dismissed", async () => {
+  const t = setup()
+  const host = await t.mutation(create, { title: "Test" })
+  const en = "Genesis chapter 2 verse 3"
+  const fr = "Genèse Chapitre 2, Verset 3."
+  const legacy = {
+    title: "Test",
+    ended: false,
+    captions: [{ sequence: 1, en, fr }],
+  }
+  expect(serviceReferences(legacy)).toEqual(["Genesis 2:3"])
+  expect(
+    serviceReferences(
+      {
+        ...legacy,
+        captions: [
+          { sequence: 1, en: "Genesis chapter 2" },
+          { sequence: 2, en: "verse 3" },
+        ],
+      },
+      1
+    )
+  ).toEqual([])
+  expect(
+    serviceReferences(
+      {
+        ...legacy,
+        captions: [
+          { sequence: 1, en: "Genesis chapter 2" },
+          { sequence: 2, en: "verse 3" },
+        ],
+      },
+      2
+    )
+  ).toEqual(["Genesis 2:3"])
+  await t.mutation(publish, { ...host, en, fr, turnId: "mic:1" })
+  const load = async () => (await t.query(watch, { code: host.code }))!
+  const room = await load()
+  expect(room.earlierReferences).toEqual(["Genesis 2:3"])
+  expect(serviceReferences(room)).toEqual(["Genesis 2:3"])
+  await t.mutation(api.rooms.editReference, {
+    ...host,
+    remove: "Genesis 2:3",
+    replacement: "",
+  })
+  expect(serviceReferences(await load())).toEqual([])
 })

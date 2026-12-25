@@ -442,7 +442,7 @@ test("LiveKit grants microphone-only publishing to the active host and subscribe
     room: streamId,
     canSubscribe: false,
     canPublish: true,
-    canPublishData: false,
+    canPublishData: true,
     canPublishSources: ["microphone"],
   })
   await t.mutation(api.audio.setLive, { ...host, streamId, active: true })

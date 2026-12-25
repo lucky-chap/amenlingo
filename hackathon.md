@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** assemblyai-stt-3-7-realtime, assemblyai-tts-1-1, llama-3.3-70b-versatile (optional Groq)
 - **Started:** 2026-12-23T10:40:50Z
-- **Last updated:** 2026-12-24T08:54:45Z
+- **Last updated:** 2026-12-25T07:23:39Z
 
 ## Partner evidence
 
@@ -81,3 +81,30 @@ The host now tries already installed browser packs per language before Groq in a
 The first local run passed 85 tests and the follow-up passed 86, both with TypeScript and ESLint. Simulations covered a French-only installed pack, split citation retention and consecutive verse references. Live microphone recognition, browser pack availability and Groq rate reduction remain unverified. Provider quotas still apply.
 
 The Scripture roadmap in `TODO.md` prioritizes a Supermemory search prototype and AssemblyAI keyterm testing. Confidence thresholds, host review and live accuracy checks are planned. Supermemory and optional Mastra remain proposals. No runtime changes or new test results.
+
+### 2026-12-24 - Scripture detection and delivery
+
+Final English captions now drive deterministic Scripture detection, including lists, aliases and contextual follow-ups. Convex stores validated history and host edits. LiveKit sends reference data to listeners in all three languages (`lib/scripture.ts`, `convex/rooms.ts`, `lib/live-audio.ts`).
+Local checks passed 194 tests, typechecking, lint and the production build after retrying outside the sandbox. Simulated AssemblyAI turns, Convex rooms and LiveKit delivery passed. The synthetic replay recorded seven hits, zero misses and zero false positives.
+At 375 px Chromium displayed the complete demo passage from live GetBible in all seven enabled public-domain editions. README.md records source and license details. Live preaching accuracy and a multi-device LiveKit rehearsal remain open.
+
+### 2026-12-24 - Caption-only backend compatibility
+
+A read-only development function check showed an older room API. Host and listener browsers now replay available finalized captions when shared detection is absent. Updated rooms respect host dismissals (`lib/scripture.ts`, `convex/rooms.ts`).
+All 195 tests, typechecking, lint and build passed. Chromium displayed the requested verse in English and French with live GetBible responses for both simulated room versions. No backend deployment or live microphone rehearsal was performed.
+
+### 2026-12-24 - Convex type checking
+
+Reproduced six backend compiler errors missed by the app check. Switched the shared API type import to a relative path and added the Convex configuration to the typecheck script (`lib/service.ts`, `package.json`).
+Both local TypeScript checks, all 195 tests and lint passed. Backend sync and live microphone delivery remain unverified.
+
+### 2026-12-24 - Service startup and network recovery
+
+Start service checks both browser translation packs before opening the microphone and connecting AssemblyAI and LiveKit. Hosts see transcription status and Scripture warnings. Automatic retries stop on pause or a prolonged outage (`hooks/use-language-packs.ts`, `lib/live-mic.ts`, `components/publisher.tsx`, `lib/scripture.ts`).
+All 200 tests, both TypeScript checks, lint and production build passed. The synthetic replay recorded seven hits without misses or false positives. Development settings reported speech and LiveKit enabled.
+Chromium at 375 px used a fake microphone with simulated browser packs, Convex, speech and LiveKit. Installed, missing and unsupported packs, local translation, offline recovery and pause passed. Real downloads and multi-device recovery during live preaching remain unverified.
+
+### 2026-12-25 - Join and reading layout
+
+Centered service entry, simplified the shared header and host panels, and reduced caption panel height above Scripture (app/page.tsx, components/header.tsx, app/globals.css).
+All 200 tests, both TypeScript checks and lint passed. Chromium showed no horizontal overflow on home, demo and host setup at 320, 375 and 1280 px. At 320 px the simulated sermon opened all seven verses from live GetBible in each language. Live microphone delivery and multi-device hosting remain unverified.

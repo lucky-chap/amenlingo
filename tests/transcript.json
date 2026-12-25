@@ -1,0 +1,15 @@
+[
+  {"turn_order":0,"end_of_turn":false,"transcript":"John three thirty"},
+  {"turn_order":0,"end_of_turn":true,"transcript":"John three"},
+  {"turn_order":1,"end_of_turn":true,"transcript":"thirty-six","expected":["John 3:36"]},
+  {"turn_order":1,"end_of_turn":true,"transcript":"thirty-six"},
+  {"turn_order":2,"end_of_turn":true,"transcript":"back to verse 2","expected":["John 3:2"]},
+  {"turn_order":3,"end_of_turn":true,"transcript":"verses 3 and 5","expected":["John 3:3","John 3:5"]},
+  {"turn_order":4,"end_of_turn":true,"transcript":"Mark my words. John the person. Three acts."},
+  {"turn_order":5,"end_of_turn":true,"transcript":"verse 17"},
+  {"turn_order":6,"end_of_turn":true,"transcript":"First Corinthians chapter thirteen"},
+  {"turn_order":7,"end_of_turn":true,"transcript":"verses 4 through 7","expected":["1 Corinthians 13:4–7"]},
+  {"turn_order":8,"end_of_turn":true,"transcript":"the next verse","expected":["1 Corinthians 13:8"]},
+  {"turn_order":9,"end_of_turn":true,"transcript":"John 3:37"},
+  {"turn_order":10,"end_of_turn":true,"transcript":"Psalm one hundred and nineteen","pauseMs":2000,"expected":["Psalms 119"]}
+]
