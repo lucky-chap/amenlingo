@@ -31,9 +31,12 @@ export default function CreateService() {
           if (!title.trim()) return setError("Give your service a name.")
           setBusy(true)
           try {
+            const glossary = String(data.get("glossary") ?? "").trim()
             const { code, hostKey } = await create({
               title,
-              accessCode: String(data.get("accessCode") ?? ""),
+              ...(glossary && { glossary }),
+              ...(data.has("partnerStudy") && { partnerStudy: true }),
+              ...(data.has("study") && { study: true }),
             })
             sessionStorage.setItem("host-" + code, hostKey)
             router.replace("/host/" + code)
@@ -58,15 +61,47 @@ export default function CreateService() {
             defaultValue="Sunday service"
           />
         </label>
-        {settings?.restricted && (
+        <details>
+          <summary>Translation glossary</summary>
           <label>
-            Host access code
-            <input
-              name="accessCode"
-              type="password"
-              required
-              autoComplete="current-password"
+            English | French | Spanish
+            <textarea
+              name="glossary"
+              maxLength={5000}
+              rows={4}
+              placeholder="Holy Spirit | Saint-Esprit | Espíritu Santo"
             />
+          </label>
+          <p className="muted">
+            One row per term, up to 30. Applies to automatic translations in
+            this service. Review wording with a fluent speaker.
+          </p>
+        </details>
+        <label className="study-option">
+          <input type="checkbox" name="study" /> Create a study guide
+          <span className="muted">
+            Keep up to 16 excerpts and five selected teachings until room
+            expiry. Anyone with the link can read and download highlights after
+            you end the service. Get consent first.
+          </span>
+        </label>
+        {settings && (
+          <label className="study-option">
+            <input
+              name="partnerStudy"
+              type="checkbox"
+              disabled={!settings.partnerStudy}
+            />{" "}
+            Create a connected study guide
+            <span className="muted">
+              {!settings.partnerStudy &&
+                "Check SUPERMEMORY_API_KEY and SERMON_NAMESPACE in Convex. "}
+              Includes the standard guide. After the service, look for Earlier
+              sermons · Supermemory and Ask AI. With consent, store English
+              excerpts and the title in a shared Supermemory archive beyond room
+              expiry. Future listeners can see matching excerpts. Groq can
+              answer questions using these guides when enabled.
+            </span>
           </label>
         )}
         <button
@@ -75,7 +110,7 @@ export default function CreateService() {
         >
           {busy
             ? "Creating…"
-            : isWebSocketConnected
+            : settings && isWebSocketConnected
               ? "Create service"
               : "Connecting…"}{" "}
           <ArrowRight size={18} />

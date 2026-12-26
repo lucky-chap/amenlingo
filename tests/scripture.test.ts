@@ -1,4 +1,4 @@
-import { editionFor } from "../lib/scripture"
+import { editionFor, previewEnd } from "../lib/scripture"
 import { expect, test } from "vitest"
 import { passages, label, selectVerses } from "../lib/scripture"
 import { storm } from "../lib/sermons"
@@ -227,4 +227,11 @@ test("host gets bounds and incomplete reference hints while invalid passages sta
   expect(hint("Mark my words")).toBe("")
   expect(hint("John the person")).toBe("")
   expect(stream("Genesis chapter 1 verse 33")).toEqual([[]])
+})
+
+test("preview only chapter mentions, preserving short chapters and explicit ranges", () => {
+  expect(previewEnd(detect("John chapter three")[0])).toBe(3)
+  expect(previewEnd(detect("Psalm 117")[0])).toBe(2)
+  expect(previewEnd(detect("John 3:1-16")[0])).toBe(16)
+  expect(previewEnd(detect("John 3:16")[0])).toBe(16)
 })

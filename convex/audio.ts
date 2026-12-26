@@ -1,3 +1,4 @@
+import { revoke } from "./handoff"
 import { ConvexError, v } from "convex/values"
 import { internal } from "./_generated/api"
 import type { Doc } from "./_generated/dataModel"
@@ -175,6 +176,7 @@ export const claim = internalMutation({
       lang: v.union(v.literal("fr"), v.literal("es")),
       en: v.string(),
       text: v.optional(v.string()),
+      glossary: v.optional(v.string()),
       attempt: v.number(),
     })
   ),
@@ -198,7 +200,13 @@ export const claim = internalMutation({
       status: "generating",
       attempts: attempt,
     })
-    return { lang: clip.lang, en: line.en, text: line[clip.lang], attempt }
+    return {
+      ...(room.glossary && { glossary: room.glossary }),
+      lang: clip.lang,
+      en: line.en,
+      text: line[clip.lang],
+      attempt,
+    }
   },
 })
 
@@ -221,6 +229,16 @@ export const translated = internalMutation({
     }
     await ctx.db.patch("segments", id, { translatedAt: Date.now() })
     await ctx.db.patch("rooms", room._id, {
+      ...(room.teachings && {
+        teachings: room.teachings.map((c) =>
+          c.sequence === clip.sequence ? { ...c, [clip.lang]: text } : c
+        ),
+      }),
+      ...(room.guide && {
+        guide: room.guide.map((c) =>
+          c.sequence === clip.sequence ? { ...c, [clip.lang]: text } : c
+        ),
+      }),
       captions: room.captions.map((c) =>
         c.sequence === clip.sequence ? { ...c, [clip.lang]: text } : c
       ),
@@ -377,6 +395,7 @@ export const setLive = mutation({
       (active && (room.speechUntil ?? 0) <= Date.now())
     )
       return false
+    if (!active) await revoke(ctx, room)
     await ctx.db.patch("rooms", room._id, {
       liveAudio: active ? streamId : undefined,
     })

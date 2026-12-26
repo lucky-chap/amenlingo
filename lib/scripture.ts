@@ -289,6 +289,10 @@ export type Passage = {
   last: number
   location: string
 }
+export function previewEnd(p: Passage) {
+  return p.location === String(p.chapter) ? Math.min(3, p.last) : p.last
+}
+
 export function label(p: Passage, lang: Language) {
   return books[p.book][lang] + " " + p.location
 }

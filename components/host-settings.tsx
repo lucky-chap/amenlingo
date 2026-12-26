@@ -14,11 +14,9 @@ export function HostSettings() {
   return (
     <p className="muted" role="status">
       {backend} ·{" "}
-      {!isWebSocketConnected
+      {!settings || !isWebSocketConnected
         ? "Connecting…"
-        : !settings
-          ? "Checking audio and translation…"
-          : `Mic ${settings.speech ? "enabled" : "unavailable"}`}
+        : `Mic ${settings.speech ? "enabled" : "unavailable"}`}
       {isWebSocketConnected &&
         settings &&
         settings.livekit !== undefined &&

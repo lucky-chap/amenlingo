@@ -383,3 +383,114 @@ test("a repaired translation plays once after the listener skipped the failed sl
   player.update("fr", [clip(1)])
   expect(nodes).toHaveLength(1)
 })
+
+test("French handoff stops both scheduled voices and resumes only on a fresh turn", async () => {
+  const source = { connect: vi.fn(), disconnect: vi.fn() }
+  vi.stubGlobal("MediaStream", class {})
+  vi.stubGlobal(
+    "AudioContext",
+    class extends Context {
+      createMediaStreamSource() {
+        return source
+      }
+    }
+  )
+  const microphone = { readyState: "live" } as MediaStreamTrack
+  player.update("fr", [clip(1)])
+  player.play()
+  player.update("fr", [clip(1), clip(2)])
+  await settle()
+  expect(nodes).toHaveLength(2)
+  player.interpret(microphone)
+  expect(nodes.every((n) => n.stop.mock.calls.length === 1)).toBe(true)
+  expect(player.snapshot().interpreting).toBe(true)
+  player.update("fr", [clip(2), clip(3)])
+  player.interpret(null)
+  expect(source.disconnect).toHaveBeenCalledOnce()
+  expect(player.snapshot().mode).toBe("buffering")
+  player.update("fr", [clip(2), clip(3), clip(4)])
+  await settle()
+  expect(fetchClip.mock.calls.map(([url]) => url)).toEqual(["1", "2", "4"])
+  player.pause()
+  player.interpret(microphone)
+  expect(player.snapshot().mode).toBe("paused")
+  player.update("es", [clip(5)])
+  player.interpret(microphone)
+  expect(source.connect).toHaveBeenCalledOnce()
+})
+test("late AI downloads cannot play over an interpreter", async () => {
+  vi.stubGlobal("MediaStream", class {})
+  vi.stubGlobal(
+    "AudioContext",
+    class extends Context {
+      createMediaStreamSource() {
+        return { connect: vi.fn(), disconnect: vi.fn() }
+      }
+    }
+  )
+  let finish!: (response: Response) => void
+  fetchClip.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
+  player.update("fr", [clip(6)])
+  player.play()
+  player.interpret({ readyState: "live" } as MediaStreamTrack)
+  expect(fetchClip.mock.calls[0][1].signal?.aborted).toBe(true)
+  finish(new Response("old"))
+  await settle()
+  expect(nodes).toHaveLength(0)
+  expect(player.snapshot().interpreting).toBe(true)
+})
+
+test("a stalled translation opens one extra prefetch slot and preserves order", async () => {
+  let release!: (r: Response) => void
+  fetchClip.mockResolvedValueOnce(new Response("1")).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = resolve
+      })
+  )
+  player.update("fr", [clip(1)])
+  player.play()
+  player.update("fr", [clip(1), clip(2), clip(3), clip(4), clip(5)])
+  await settle()
+  expect(fetchClip).toHaveBeenCalledTimes(2)
+  nodes[0].onended?.()
+  await settle()
+  expect(fetchClip).toHaveBeenCalledTimes(4)
+  expect(nodes).toHaveLength(1)
+  release(new Response("2"))
+  await settle()
+  expect(nodes.map((n) => n.buffer?.duration)).toEqual([1, 2, 1])
+})
+
+test("an offline listener resumes the pending turn once after repeated snapshots", async () => {
+  const events = new EventTarget()
+  vi.stubGlobal(
+    "window",
+    Object.assign(events, {
+      setInterval,
+      clearInterval,
+      setTimeout,
+      clearTimeout,
+    })
+  )
+  const network = { onLine: false }
+  vi.stubGlobal("navigator", network)
+  player.update("fr", [clip(1)])
+  player.play()
+  player.update("fr", [clip(1)])
+  await settle()
+  expect(fetchClip).not.toHaveBeenCalled()
+  network.onLine = true
+  events.dispatchEvent(new Event("online"))
+  await settle()
+  nodes[0].onended?.()
+  player.update("fr", [clip(1)])
+  await settle()
+  expect(fetchClip).toHaveBeenCalledTimes(1)
+  expect(nodes).toHaveLength(1)
+})

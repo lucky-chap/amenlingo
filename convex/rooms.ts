@@ -3,7 +3,15 @@ import { ConvexError, v } from "convex/values"
 import { internal } from "./_generated/api"
 import { env, internalMutation, mutation, query } from "./_generated/server"
 import { editionFor, parsePin, label, scan, settleMs } from "../lib/scripture"
-import { publicRoom, textFields, scriptureSettings } from "./schema"
+import { sample } from "../lib/study"
+import { parseGlossary } from "../lib/glossary"
+import {
+  earlierGuide,
+  language,
+  publicRoom,
+  textFields,
+  scriptureSettings,
+} from "./schema"
 import {
   activeRoom,
   findRoom,
@@ -13,20 +21,29 @@ import {
   captureTime,
   speechDeadline,
 } from "./access"
+import { revoke } from "./handoff"
 import { addSegment, removeSegment } from "./audio"
 
 const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
+function studyNamespace() {
+  const name = env.SERMON_NAMESPACE
+  return env.SUPERMEMORY_API_KEY &&
+    name &&
+    /^[a-zA-Z0-9_-]{3,64}$/.test(name)
+    ? name
+    : undefined
+}
 export const settings = query({
   args: {},
   returns: v.object({
-    restricted: v.boolean(),
+    partnerStudy: v.optional(v.boolean()),
     speech: v.boolean(),
     livekit: v.boolean(),
     translation: v.boolean(),
   }),
   handler: () => ({
-    restricted: !!env.HOST_ACCESS_CODE,
+    ...(studyNamespace() && { partnerStudy: true }),
     speech: !!env.ASSEMBLYAI_API_KEY,
     livekit: liveKitConfigured(),
     translation: !!env.GROQ_API_KEY,
@@ -34,11 +51,26 @@ export const settings = query({
 })
 
 export const create = mutation({
-  args: { title: v.string(), accessCode: v.optional(v.string()) },
+  args: {
+    title: v.string(),
+    glossary: v.optional(v.string()),
+    study: v.optional(v.boolean()),
+    partnerStudy: v.optional(v.boolean()),
+    frenchPilot: v.optional(v.boolean()),
+  },
   returns: v.object(host),
-  handler: async (ctx, { title, accessCode }) => {
-    if (env.HOST_ACCESS_CODE && accessCode !== env.HOST_ACCESS_CODE)
-      throw new ConvexError("Check the host access code.")
+  handler: async (
+    ctx,
+    { title, glossary, study, partnerStudy, frenchPilot }
+  ) => {
+    const namespace = partnerStudy ? studyNamespace() : undefined
+    if (partnerStudy && !namespace)
+      throw new ConvexError("Partner study is unavailable.")
+    try {
+      parseGlossary(glossary)
+    } catch (error) {
+      throw new ConvexError((error as Error).message)
+    }
     title = title.trim()
     if (!title || title.length > 80)
       throw new ConvexError("Use a title of 1 to 80 characters.")
@@ -57,6 +89,11 @@ export const create = mutation({
         code,
         hostKey,
         ended: false,
+        ...(glossary && { glossary }),
+        ...(namespace && { studyNamespace: namespace }),
+        ...(study || namespace ? { guide: [] } : {}),
+        attendance: true,
+        ...(frenchPilot && { frenchPilot: true }),
         captions: [],
       })
       await ctx.scheduler.runAfter(6 * HOUR, internal.rooms.expire, { id })
@@ -68,7 +105,21 @@ export const create = mutation({
 
 export const watch = query({
   args: { code: v.string() },
-  returns: v.union(v.null(), v.object(publicRoom)),
+  returns: v.union(
+    v.null(),
+    v.object({
+      ...publicRoom,
+      partner: v.optional(
+        v.object({
+          code: v.string(),
+          status: v.string(),
+          related: v.array(earlierGuide),
+          ask: v.boolean(),
+        })
+      ),
+      serviceDate: v.optional(v.number()),
+    })
+  ),
   handler: async (ctx, { code }) => {
     if (code.length !== 6) return null
     const room = await findRoom(ctx, code)
@@ -78,6 +129,22 @@ export const watch = query({
       title,
       ended,
       captions,
+      ...(ended &&
+        room.studyNamespace && {
+          partner: {
+            code,
+            status: room.archiveStatus ?? "pending",
+            related: room.related ?? [],
+            ask: !!env.GROQ_API_KEY,
+          },
+        }),
+      ...(room.teachings && ended && { teachings: room.teachings }),
+      ...(room.frenchPilot && { frenchPilot: true }),
+      ...(room.attendance && { attendance: true }),
+      ...(room.guide && {
+        guide: ended ? room.guide : [],
+        ...(ended && { serviceDate: room._creationTime }),
+      }),
       // Zero means detection is active but there have been no edits or hits yet.
       referenceRevision: room.referenceRevision ?? 0,
       ...(room.earlierReferences && {
@@ -85,6 +152,13 @@ export const watch = query({
         referenceTurns: room.referenceTurns,
       }),
       ...(room.scripture ? { scripture: room.scripture } : {}),
+      ...(room.liveAudio &&
+        !ended &&
+        room.handoff?.stream === room.liveAudio &&
+        room.handoff.phase === "live" &&
+        room.handoff.deadline > Date.now() && {
+          frenchInterpreter: room.handoff.id,
+        }),
       ...(room.liveAudio && !ended ? { liveAudio: room.liveAudio } : {}),
     }
   },
@@ -239,6 +313,7 @@ export const publish = mutation({
         sequence,
       })
     await ctx.db.patch("rooms", room._id, {
+      ...(room.guide && { guide: sample(room.guide, caption) }),
       referenceCursor: cursor,
       ...(found.length
         ? record(
@@ -281,7 +356,19 @@ export const end = mutation({
   returns: v.null(),
   handler: async (ctx, { code, hostKey }) => {
     const room = await activeRoom(ctx, code, hostKey)
+    await revoke(ctx, room)
     await ctx.db.patch("rooms", room._id, { ended: true })
+    if (room.studyNamespace) {
+      if (
+        room.guide?.length &&
+        room.studyNamespace === studyNamespace() &&
+        (await limiter.limit(ctx, "studies")).ok
+      ) {
+        await ctx.scheduler.runAfter(0, internal.study.archive, {
+          id: room._id,
+        })
+      } else await ctx.db.patch(room._id, { archiveStatus: "unavailable" })
+    }
     return null
   },
 })
@@ -290,8 +377,17 @@ export const expire = internalMutation({
   args: { id: v.id("rooms") },
   returns: v.null(),
   handler: async (ctx, { id }) => {
-    if (await ctx.db.get("rooms", id)) {
-      for (const name of ["publish", "token", "original", "liveJoin"] as const)
+    const expiring = await ctx.db.get("rooms", id)
+    if (expiring) {
+      await revoke(ctx, expiring)
+      await limiter.reset(ctx, "invites", { key: id })
+      for (const name of [
+        "attendance",
+        "publish",
+        "token",
+        "original",
+        "liveJoin",
+      ] as const)
         await limiter.reset(ctx, name, { key: id })
       await ctx.db.delete("rooms", id)
     }
@@ -305,7 +401,12 @@ export const expire = internalMutation({
       .withIndex("by_room_turn", (q) => q.eq("roomId", id))
       .take(250)
     for (const turn of turns) await ctx.db.delete("turns", turn._id)
-    if (clips.length === 50 || turns.length === 250)
+    const listeners = await ctx.db
+      .query("listeners")
+      .withIndex("by_tab", (q) => q.eq("roomId", id))
+      .take(250)
+    for (const tab of listeners) await ctx.db.delete("listeners", tab._id)
+    if (listeners.length === 250 || clips.length === 50 || turns.length === 250)
       await ctx.scheduler.runAfter(0, internal.rooms.expire, { id })
     return null
   },
@@ -341,6 +442,16 @@ export const repair = mutation({
       (room.speechUntil ?? 0) > Date.now() &&
       (await limiter.limit(ctx, "translatedTurns")).ok
     await ctx.db.patch("rooms", room._id, {
+      ...(room.teachings && {
+        teachings: room.teachings.map((c) =>
+          c.sequence === sequence ? { ...c, [lang]: text.trim() } : c
+        ),
+      }),
+      ...(room.guide && {
+        guide: room.guide.map((c) =>
+          c.sequence === sequence ? { ...c, [lang]: text.trim() } : c
+        ),
+      }),
       captions: [
         ...room.captions.slice(0, -1),
         { ...line, [lang]: text.trim() },
@@ -360,5 +471,99 @@ export const repair = mutation({
       await ctx.scheduler.runAfter(40000, internal.audio.timeout, { id })
     }
     return null
+  },
+})
+
+// One anonymous heartbeat per listening tab. Avoid writing to the shared room.
+export const heartbeat = mutation({
+  args: { code: v.string(), lang: language, tab: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { code, lang, tab }) => {
+    if (code.length !== 6 || !/^[a-f0-9-]{36}$/.test(tab)) return null
+    const room = await findRoom(ctx, code)
+    if (!room?.attendance || room.ended) return null
+    const roomId = room._id
+    if (!(await limiter.limit(ctx, "attendance", { key: roomId })).ok)
+      return null
+    const previous = await ctx.db
+      .query("listeners")
+      .withIndex("by_tab", (q) => q.eq("roomId", roomId).eq("tab", tab))
+      .unique()
+    const seen = Date.now()
+    if (previous) await ctx.db.patch("listeners", previous._id, { lang, seen })
+    else await ctx.db.insert("listeners", { roomId, lang, tab, seen })
+    const stale = await ctx.db
+      .query("listeners")
+      .withIndex("by_seen", (q) =>
+        q.eq("roomId", roomId).lt("seen", seen - 60000)
+      )
+      .take(5)
+    for (const row of stale) await ctx.db.delete("listeners", row._id)
+    return null
+  },
+})
+
+export const dashboard = query({
+  args: { ...host, refresh: v.number() },
+  returns: v.union(
+    v.null(),
+    v.object({
+      en: v.number(),
+      fr: v.number(),
+      es: v.number(),
+      glossary: v.string(),
+      limited: v.boolean(),
+    })
+  ),
+  handler: async (ctx, { code, hostKey }) => {
+    const room = await findRoom(ctx, code)
+    if (!room || room.hostKey !== hostKey || room.ended) return null
+    const rows = await ctx.db
+      .query("listeners")
+      .withIndex("by_seen", (q) =>
+        q.eq("roomId", room._id).gte("seen", Date.now() - 60000)
+      )
+      .order("desc")
+      .take(501)
+    const counts = { en: 0, fr: 0, es: 0 }
+    for (const row of rows.slice(0, 500)) counts[row.lang]++
+    return {
+      ...counts,
+      limited: rows.length > 500,
+      glossary: room.glossary ?? "",
+    }
+  },
+})
+
+export const teaching = mutation({
+  args: { ...host, sequence: v.number(), include: v.boolean() },
+  returns: v.null(),
+  handler: async (ctx, { code, hostKey, sequence, include }) => {
+    const room = await activeRoom(ctx, code, hostKey)
+    if (!room.guide) throw new ConvexError("Study guide is off.")
+    const teachings = (room.teachings ?? []).filter(
+      (c) => c.sequence !== sequence
+    )
+    if (include) {
+      const line = room.captions.find((c) => c.sequence === sequence)
+      if (!line) throw new ConvexError("Choose a recent caption.")
+      if (teachings.length >= 5)
+        throw new ConvexError("Choose up to five key teachings.")
+      teachings.push(line)
+    }
+    await ctx.db.patch("rooms", room._id, {
+      teachings: teachings.sort((a, b) => a.sequence - b.sequence),
+    })
+    return null
+  },
+})
+
+export const selections = query({
+  args: host,
+  returns: v.array(v.object({ sequence: v.number(), en: v.string() })),
+  handler: async (ctx, { code, hostKey }) => {
+    const room = await findRoom(ctx, code)
+    if (!room || room.hostKey !== hostKey) return []
+    return (room.teachings ?? []).map(({ sequence, en }) => ({ sequence, en }))
   },
 })

@@ -4,6 +4,7 @@ import {
   editions,
   editionFor,
   parsePin,
+  previewEnd,
   label,
   passages,
   selectVerses,
@@ -43,7 +44,8 @@ const copy = {
 
 type Props = { passage: Passage; lang: Language; edition: string }
 function PassageText({ passage, lang, edition }: Props) {
-  const { book, chapter, start, last } = passage
+  const { book, chapter, start } = passage
+  const last = previewEnd(passage)
   const [attempt, retry] = useState(0)
   const [result, setResult] = useState<ReturnType<typeof selectVerses> | null>()
   const strings = copy[lang]
@@ -95,6 +97,17 @@ function PassageText({ passage, lang, edition }: Props) {
   return (
     <div className="verse-text">
       <small>{editions[lang][edition]} · GetBible</small>
+      {last < passage.last && (
+        <p className="muted">
+          {
+            {
+              en: "Chapter preview · Showing verses 1–3 because no verse was specified.",
+              fr: "Aperçu du chapitre · Versets 1 à 3, car aucun verset précis n’a été indiqué.",
+              es: "Vista previa del capítulo · Versículos 1–3 porque no se indicó un versículo específico.",
+            }[lang]
+          }
+        </p>
+      )}
       {result.map((v) => (
         <p key={v.verse}>
           <sup>{v.verse}</sup> {v.text}

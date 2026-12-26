@@ -2,7 +2,33 @@
 
 A pastor speaks English into one microphone. Congregants scan the room QR code, follow a link or enter a six-character code. They can read live captions, adjust the text size and listen through headphones in English, French or Spanish. No listener account is required.
 
-English uses LiveKit WebRTC when configured and short Convex WAV clips otherwise. French and Spanish play shared AI voices. **Browser voice (fallback)** uses the listener’s own speech engine. Choose **Try a sample sermon** on the home page to open `/demo`. **Faith in the Middle of the Storm** follows Mark 4:35–41 in 28 captions. Narration starts automatically and each caption stays on screen until the browser voice finishes it. **Pause** holds both voice and text. Switching languages reads the current caption in the selected language. **Mute** switches to timed reading. If autoplay is blocked, tap **Listen** or choose **Read without audio**. Choose **Try “Love your neighbor”** for the shorter seven-caption sample. Neither demo requires a room, host access code, microphone or API key.
+English uses LiveKit WebRTC when configured and short Convex WAV clips otherwise. French and Spanish play shared AI voices. **Browser voice (fallback)** uses the listener’s own speech engine. Choose **Try a sample sermon** on the home page to open `/demo`. **Faith in the Middle of the Storm** follows Mark 4:35–41 in 28 captions. Narration starts automatically and each caption stays on screen until the browser voice finishes it. **Pause** holds both voice and text. Switching languages reads the current caption in the selected language. **Mute** switches to timed reading. If autoplay is blocked, tap **Listen** or choose **Read without audio**. Choose **Try “Love your neighbor”** for the shorter seven-caption sample. Neither demo requires a room, microphone or API key.
+
+## Service preparation and study guides
+
+When creating a room, optionally add a **Translation glossary**. Enter one row per term, for example `Holy Spirit | Saint-Esprit | Espíritu Santo`. A service accepts up to 30 rows. Longest whole terms match first, ignoring case. Automatic browser and Groq translation preserve terms using temporary markers. A missing or duplicated marker causes that translation to fail. Human translations and prepared sample lines take priority. Check inflections, names and meaning with bilingual reviewers. The host glossary expires with the service.
+
+Enable **Create a study guide** with consent. Convex keeps a chronological sample of up to 16 captions and up to five additional host selections. Under **Last sent**, choose **Add to key teachings** to select a teaching. Expand the list to remove selections. Listeners can save captions privately in the current tab until reload or departure. At service end, the listener view ranks sampled captions by recurring English words, displays up to five excerpts in the selected language, and adds host selections and two fixed reflection prompts. Missing translations for selected teachings or saves fall back to English. Highlights can miss important context. Review before distributing.
+
+The **Sermon companion** searches the finished guide in the selected language. Type a question or topic to find up to three numbered excerpts. It uses keywords and a small multilingual list of related concepts. It can miss paraphrases or suggest unrelated passages.
+
+Choose **Remember this guide** to keep the title, room creation date, sampled captions and host selections in all available languages on this browser. Saving a 21st guide evicts the earliest save. **Open saved guides** compares English excerpts with up to 20 saved guides and shows up to three older matches with dates and paired excerpts. Pairs fall back to English if either translation is missing. Use **Forget** or **Clear all guides** to remove copies. Anyone using this browser profile can read them after room expiry. Avoid shared devices. Open **Recent sermons & notes** from Home to read saved guides, write notes or paste an AI answer. Notes stay in this browser and are deleted with the guide. Saved connected guides include a room link usable until expiry. The demo supports search only. Local matching and browser saves add no provider requests.
+
+Finished guides open directly for hosts and listeners. **Recent sermons & notes** lists up to 20 finished guides opened in this tab until each room expires six hours after creation. Rejoin an older unexpired room with its code. Only connected guides show **Earlier sermons · Supermemory** and support **Ask AI** when Groq is configured. AI answers are temporary.
+
+### Connected study guides
+
+Anyone can create a service and use configured providers. Connected guides share one archive across all hosts. Use test content until sign-in and per-account archives are available.
+
+For a single congregation, set the Convex variables below and choose **Create a connected study guide** with consent. It includes the usual study guide. At service end Convex searches [Supermemory](https://api.supermemory.ai/reference) for related English passages, shares up to three earlier results with everyone in the room, then submits the current title, date and up to 3,000 characters of selected English excerpts for indexing. Acceptance does not guarantee completed indexing. An unsuccessful search skips indexing. Use a dedicated namespace per congregation and deployment. Anyone with a room link can read returned passages. Supermemory copies survive room expiry and must be managed separately in Supermemory. Browser deletion only clears local copies.
+
+**Ask AI** sends the submitted question, selected current excerpts and earlier results to Groq. Questions can be up to 160 characters. Responses are limited to 220 tokens. Verify citations against the excerpts. Repeated questions reuse successful answers while the same guide and language remain open. Local search stays available on failure. Convex token buckets refill at 12 connected services per hour (burst 3), 12 questions per room per hour (burst 3) and 40 questions per deployment per hour (burst 5). These controls cannot guarantee available provider credits, especially when Groq also handles translations.
+
+**Download guide** exports plain text including personal saves. **Copy service link** shares access to the room including the public guide and recent captions until six hours from creation. Personal saves stay out of the link. The demo includes a guide after the final caption.
+
+**Test microphone locally** measures three seconds of input without transmitting it. Check for low input or clipping before starting. The host sees approximate active tabs per language, refreshed every ten seconds. Each tab sends a random identifier and language on join, on language changes and every 25 seconds. Counts cover the last minute, capped at 500 recent tabs. Background throttling and rate limits can affect counts. Convex prunes stale records during subsequent heartbeats and deletes remaining records at room expiry.
+
+The host sees the most recent local translation duration and available server translation and voice readiness times. Server timings depend on clock alignment and exclude listener buffering and physical playback. Sync the updated Convex backend and frontend together to enable these features.
 
 ## Scripture reader
 
@@ -18,7 +44,7 @@ Convex runs the deterministic parser on finalized English captions. The demo use
 
 Spoken pairs, explicit chapters, numbered books, same-chapter ranges and lists are supported. Short aliases and selected transcription variants need explicit citation syntax. Follow-ups such as “the next verse” use nearby context. Intervening unrelated speech clears it. Drafts stay on the host. Unfinished references can span turns. A trailing chapter or round spoken number can settle after 1.8 seconds without another final. Longer pauses, mistranscribed valid numbers and unusual phrasing can cause errors. Cross-chapter ranges and unnamed quotations are outside the detector. See [ROADMAP.md](ROADMAP.md).
 
-With a live microphone the host sends reliable reference packets on LiveKit topic `scripture.v1`. Listeners join for data even when listening to a translated voice or using captions only. This consumes participant minutes. Only English playback subscribes to the audio track. Convex provides playback-aware history, late joins, operator edits and fallback when LiveKit is absent. The newest occurrence of each reference is retained. A room holds up to 4,096 distinct references.
+With a live microphone the host sends reliable reference packets on LiveKit topic `scripture.v1`. Listeners join for data even when listening to a translated voice or using captions only. This consumes participant minutes. English playback selects the pastor microphone. The optional French pilot selects the assigned interpreter microphone. Convex provides playback-aware history, late joins, operator edits and fallback when LiveKit is absent. The newest occurrence of each reference is retained. A room holds up to 4,096 distinct references.
 
 ### Bible sources and rights
 
@@ -36,7 +62,7 @@ The source for every row is GetBible v2. The license column follows the [GetBibl
 
 For SSE the catalog title says 1569 but the distribution notes identify the 1865 revision with spelling updated in 2018. The rv1858 description says 1909, so the selector uses its module ID. The previous KJV module lists GPL and [UK rights apply to the KJV](https://assets.cambridge.org/97805211/63347/copyright/9780521163347_copyright_info.pdf). Louis Segond 1910 and the valera module list distribution permission specific to CrossWire. The reader excludes those three modules. Older preferences fall back to an enabled edition.
 
-Opening a passage requests the chapter directly from GetBible. This happens automatically for the current card. GetBible receives the listener’s IP address and edition, book and chapter path. Requests omit credentials, referrer, captions and room code. The reader checks edition, book, chapter, numbering and requested text. On failure it keeps the reference and offers retry. It never substitutes generated or machine-translated Scripture.
+Chapter-only references preview up to three verses with a localized note when more verses exist. Explicit ranges display in full. Opening a passage requests the chapter directly from GetBible. This happens automatically for the current card. GetBible receives the listener’s IP address and edition, book and chapter path. Requests omit credentials, referrer, captions and room code. The reader checks edition, book, chapter, numbering and requested text. On failure it keeps the reference and offers retry. It never substitutes generated or machine-translated Scripture.
 
 ### Transcript replay
 
@@ -65,9 +91,10 @@ Run `npm run dev:local` for a separate local backend. It has its own rooms and p
 | `ASSEMBLYAI_API_KEY` | Convex only | Enables streaming transcription, original audio during that stream, and French and Spanish TTS. |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Convex only, optional | LiveKit project WebSocket URL (`wss://`) and server credentials. All three enable WebRTC for English. |
 | `TTS_DELIVERY` | Convex only, optional | Leave unset for streamed MP3. Use `buffered` to wait for the full MP3, or `multipart` to test streamed WAV delivery. |
-| `GROQ_API_KEY` | Convex only, optional | Enables opt-in server translation of typed captions when browser packs are unavailable. Live microphone captions use browser translation. |
+| `SUPERMEMORY_API_KEY` | Convex only | Enables connected guides with a dedicated namespace. |
+| `SERMON_NAMESPACE` | Convex only | Dedicated Supermemory namespace of 3–64 letters, digits, underscores or hyphens. |
+| `GROQ_API_KEY` | Convex only, optional | Enables connected guide answers and opt-in server translation of typed captions when browser packs are unavailable. Live microphone captions use browser translation. |
 | `GROQ_MODEL` | Convex only, optional | Translation model ID. Defaults to `llama-3.3-70b-versatile`. |
-| `HOST_ACCESS_CODE` | Convex only, recommended before enabling paid services | A long random passphrase required to create new rooms. Without it anyone can create a room and consume the configured provider budget. Existing room keys remain valid. |
 | `NEXT_PUBLIC_SENTRY_DSN` | Next.js build, optional | Enables sanitized browser issue reports. |
 | `CONVEX_DEPLOYMENT` | Convex CLI | Selects the project for development tooling. The local launcher isolates this selection. |
 
@@ -79,13 +106,13 @@ Create a LiveKit Cloud project and set the three LiveKit variables on the intend
 
 After **Start service**, look just below the microphone controls. **Connecting to LiveKit…** changes to **Original microphone · LiveKit** when the host publishes successfully. Choose **Open listener view → English**. The same source appears above the listener’s playback buttons. Tap **Headphones** if autoplay is blocked. **Original microphone · Short clips** means the host is using WAV uploads. If the host shows **LiveKit off**, check the selected Convex backend and its three variables. The sample and typed captions have no live mic.
 
-Pause, captions only and switching languages disconnect that listener. Resuming rejoins live. French and Spanish continue using shared files.
+Pause and captions-only mode stop audio subscriptions. French and Spanish normally use shared files.
 
-Convex grants microphone and reference data publishing to the current host and subscription only to listeners. Join tokens expire within 60 seconds. The app also closes connections against the speech session deadline. If host setup fails or disconnects, English falls back to WAV clips. Speech during setup or handover can be missed. After failure, the host retries LiveKit after 5, 10 and 15 seconds. Listeners also retry a lost room connection up to three times and can tap **Retry**. LiveKit receives original audio and canonical Scripture announcements when enabled. Check [LiveKit quotas](https://docs.livekit.io/deploy/admin/quotas-and-limits/) before sharing a room. Each connected participant consumes minutes.
+Convex grants microphone and reference data publishing to the current host and subscription only to listeners. Join tokens expire within 60 seconds. The app also closes connections against the speech session deadline. If host setup fails or disconnects, English falls back to WAV clips. Speech during setup or handover can be missed. The host retries LiveKit after 5, 10, 15 seconds and so on, capped at 30 seconds. Connected listeners retry after 2, 4, 8 seconds and so on, capped at 30 seconds, or can tap **Retry**. LiveKit receives original audio and canonical Scripture announcements when enabled. Check [LiveKit quotas](https://docs.livekit.io/deploy/admin/quotas-and-limits/) before sharing a room. Each connected participant consumes minutes.
 
 ### Run a service
 
-1. Choose **Host a service**, enter a name and, if enabled, the host access code. Keep the host tab open. Its private key stays in tab session storage. Reloading retains it, closing the tab can lose it.
+1. Choose **Host a service** and enter a name. Keep the host tab open. Its private key stays in tab session storage. Reloading retains it, closing the tab can lose it.
 2. Share the QR code, link or code. Get the speaker’s consent to transmit speech, captions and audio. Encourage headphones to avoid feedback.
 3. The host checks the browser’s English-to-French and English-to-Spanish translators. Installed packs open automatically. Choose **Download language packs** if prompted. Both packs must be ready before starting. A browser without translation support can still send typed or sample captions. When packs are unavailable and Groq is configured, the host can opt into Groq for typed captions. Manual translations take priority.
 4. Choose **Start service** and grant microphone access. Wait for **Transcription · Live** and check the English audio source. LiveKit is preferred and short clips are the fallback. The browser translates finalized captions locally and the backend prepares shared voices. **Pause service** releases the microphone and keeps the room open. Wait for the last caption before ending.
@@ -94,12 +121,52 @@ Convex grants microphone and reference data publishing to the current host and s
 
 ### Connection and Scripture feedback
 
-The host sees connecting, live, reconnecting, offline and finishing states. Brief Convex interruptions get a four-second grace period. A browser offline event pauses streaming immediately. Recovery waits for connectivity and retries transcription with backoff. After a minute without recovery, capture stops. Speech during gaps is unavailable. Check the latest caption and repeat missed references. Invalid references show the chapter or verse limits on the host, and incomplete references show a waiting message. Only validated references appear on listener cards.
+Invalid references show the chapter or verse limits on the host, and incomplete references show a waiting message. Only validated references appear on listener cards.
+
+## Audio architecture and recovery
+
+```mermaid
+flowchart TD
+  Mic[Host microphone] --> Track[Cloned audio track]
+  Track --> LK[LiveKit WebRTC]
+  LK --> EN[English listener]
+  Mic --> PCM[AudioWorklet, 100 ms PCM frames]
+  PCM -->|While LiveKit is unavailable| WAV[Convex WAV clips]
+  WAV --> EN
+  PCM --> Buffer[Up to 10 seconds of unsent frames]
+  Buffer --> STT[AssemblyAI streaming transcription]
+  STT -->|Final turns| Host[Host translation and publication queue]
+  Host --> Room[Convex room and translated segments]
+  Room --> Captions[Reader captions and Scripture]
+  Room --> Voice[AssemblyAI speech synthesis]
+  Voice --> Files[Shared French and Spanish audio in Convex]
+  Files --> Player[Listener Web Audio queue]
+```
+
+The microphone starts distributing frames after the first AssemblyAI **Begin**. In [live-mic.ts](lib/live-mic.ts), one capture owns the English track, fallback clip counter and upload queue. A transcription reconnect replaces just the speech socket. Deploy the updated [Convex token action](convex/speech.ts) before the new client. It accepts the current stream ID for renewal, checks the host and remaining budget, and rejects stale sessions. Starting another mic still takes over the room.
+
+| Interruption | Expected behavior |
+| --- | --- |
+| Convex socket drops | Healthy speech and LiveKit continue. Ten pending captions fit in the host queue. Further captions are skipped with a visible count until space opens. |
+| Speech socket drops | Retry after 1, 2, 4, 8 seconds and then every 15 seconds, subject to provider limits and the room deadline. During recovery the host keeps up to 100 unsent frames in memory. Older frames fall out first. |
+| Speech resumes | Each new 100 ms tick sends up to two frames in order until caught up. Previously sent frames are never replayed. An unfinished phrase already sent to the old socket can be lost. |
+| Host browser reports offline | Wait for the online event. After a minute offline the mic shuts down. Reconnecting cannot extend the 30-minute room budget. |
+| LiveKit publisher fails | English switches to clips during retries. A listener losing only their LiveKit connection retries independently. Host clips are unavailable while the publisher remains live. |
+| Listener goes offline | New clip downloads wait for connectivity within their existing timeout. Queued turns keep their order. After a download stall, [the player](lib/player.ts) allows a third item for 30 seconds and still schedules at most two sources. |
+
+Open **Audio diagnostics** under the host microphone. Compare Convex connectivity, English delivery and transcription status. The panel shows the last speech socket close code, interruption count, recovery duration, approximate first-word-to-final time and sampled buffer occupancy and overflow. These measurements stay in the tab. They exclude transcripts, tokens and provider error text. Recovery time ends at **Begin**. Catch-up takes additional time. Use [listener timing](#check-narration-delay) to measure translated playback separately.
+
+### Rehearsal on two phones
+
+1. Start with a real host mic. Listen to English on one phone and French or Spanish on the other. Use headphones and read numbered test phrases.
+2. Interrupt just transcription and verify English continues. Interrupt the publisher's LiveKit connection and verify clips take over. Record timing and any missing or repeated numbers.
+3. Take the host offline for 5, 10 and 20 seconds separately. Allow catch-up between trials. Expect possible loss beyond ten seconds. Repeat on one listener and switch languages after recovery.
+4. Compare delay at the beginning and end of a 25-minute run. Check that stopping releases the mic and cancels retries. Use separate rooms for longer rehearsals.
 
 ## How the shared channels work
 
 - A Convex action checks the host key and rate limits, then [mints a streaming token](https://www.assemblyai.com/docs/streaming/api-spec/generate-streaming-token) with a 15-second redemption window. Treat it as sensitive until it expires. Redemption can be repeated during that window. TTS, speech-to-speech and LLM Gateway are disabled on that token.
-- One Web Audio capture supplies 100 ms frames of mono 16 kHz signed PCM16 little-endian. The host sends them directly to [AssemblyAI streaming STT](https://www.assemblyai.com/docs/streaming/getting-started/transcribe-streaming-audio) using `assemblyai-stt-3-7-realtime`. A stream ID and turn order deduplicate final captions for the room lifetime. The client sends Terminate on stop, makes up to three reconnect attempts, and warns after 30 seconds without a transcript only with sustained recent audio and stops after 90 seconds without one if the input is quiet. Recent audible input extends the cutoff to a maximum of 120 seconds. Capture stalls stop the mic after 30 seconds without frames. Speech during an outage can be lost.
+- One Web Audio capture supplies 100 ms frames of mono 16 kHz signed PCM16 little-endian. The host sends them directly to [AssemblyAI streaming STT](https://www.assemblyai.com/docs/streaming/getting-started/transcribe-streaming-audio) using `assemblyai-stt-3-7-realtime`. A stream ID, connection attempt and turn order deduplicate final captions for the room lifetime. The client sends Terminate on stop, and warns after 30 seconds without a transcript only with sustained recent audio and stops after 90 seconds without one if the input is quiet. Recent audible input extends the cutoff to a maximum of 120 seconds. Capture stalls stop the mic after 30 seconds without frames. Speech during an outage can be lost.
 - Fallback English uploads require the host key and active stream ID. Convex accepts 100–1,000 ms in 100 ms units, wraps PCM in WAV and atomically stores the file with its ordered metadata. The host sends a clip every second, independent of transcript finalization. During a stall it keeps up to three pending uploads and four unsent clips. It paces catch-up, skips the oldest unsent clip on overflow and warns the host. Stopping releases the mic immediately and allows up to 2.5 seconds for the last turn and eight seconds total for buffered uploads. A long outage can still cause gaps.
 - Both translated languages are enabled. Each finalized caption creates a slot per language. Each job claims its slot before any provider call. Optional [Groq chat completions](https://console.groq.com/docs/text-chat) use the configured model with instructions to preserve meaning, Scripture, names and negations. Changed numeric chapter-and-verse references are rejected. Human review is still necessary. Host input is limited to 600 characters per field. Server translations can expand to 1,200 characters. Translation has a 12-second timeout and voice synthesis has 22 seconds within the overall job deadline.
 - Translations are committed before [AssemblyAI TTS](https://www.assemblyai.com/docs/tts/getting-started/select-the-model) requests one 48 kbps mono MP3 from `assemblyai-tts-1-1` per language and turn. Convex stores one shared file and can send the opening audio through the existing subscription. The listener can download two consecutive ready translations concurrently and plays them in order. An explicit 429 or 503 allows one retry per job, including during translation. A recognized request for source text gets one stricter translation attempt before publication. Punctuation alone and common noise markers are ignored at capture. Timeouts and ambiguous failures do not trigger another billable attempt. A 40-second watchdog fails stuck jobs. Listeners share files and see the same order even when jobs finish out of order.
@@ -131,18 +198,20 @@ The values in milliseconds cover capture to publication (including speech and re
 
 The first speech reservation or provider-backed caption opens a **30-minute room budget**. Reconnection does not reset it. Provider session limits can include a final-turn overrun. Typed input remains available. Limiters cover room creation, captions, uploads, tokens and provider-backed turns. Both translations may incur charges even with no listeners. Set provider spending limits before public use.
 
-The room retains the latest 24 captions and up to 4,096 Scripture labels, turn numbers and a private parser cursor with up to 180 characters of unfinished input. Convex File Storage holds audio. Segment documents hold metadata, file IDs and up to 8,640 bytes of MP3 audio each. Scheduled deletion targets two minutes after each slot is created. The six-hour room cleanup also removes remaining files, turn receipts and metadata in batches. Anyone with the room code can read the room. Anyone with a file URL can download it until deletion. Already downloaded copies cannot be revoked.
+In addition to the optional guide, glossary and tab records described above, the room retains the latest 24 captions and up to 4,096 Scripture labels, turn numbers and a private parser cursor with up to 180 characters of unfinished input. Convex File Storage holds audio. Segment documents hold metadata, file IDs and up to 8,640 bytes of MP3 audio each. Scheduled deletion targets two minutes after each slot is created. The six-hour room cleanup also removes remaining files, turn receipts and metadata in batches. Anyone with the room code can read the room. Anyone with a file URL can download it until deletion. Already downloaded copies cannot be revoked.
 
 AssemblyAI receives microphone audio and translated speech text. Groq receives English text when used. Browser fallback voices may use their own providers. Review provider retention separately. Optional Sentry events contain a generic message, screen and issue category with automatic integrations disabled. No sermon, room key, URL, credential or raw exception is added by the reporter.
 
 ## Deployment after approval
 
-1. Select the intended Convex project and production deployment. Configure the Convex settings above, including a strong host access code. Configure provider usage limits.
+1. Select the intended Convex project and production deployment. Configure the Convex settings above. Configure provider usage limits.
 2. From an authenticated checkout, run `npx convex deploy` for that project. V2 room fields are optional for existing rooms. Check schema validation, scheduled functions and storage availability.
 3. Set the production `NEXT_PUBLIC_CONVEX_URL` and optional public DSN in the Next.js host before `npm run build`. Serve the build with `npm start` or the host’s Next.js runtime behind HTTPS. Ensure phones can reach both services, the AssemblyAI WebSocket and Convex storage URLs.
 4. Rehearse with test content before sharing the QR code publicly. Check sanitized error reporting and file deletion.
 
 ## Verification
+
+On 2026-12-26 all 233 tests, both TypeScript checks, lint and Webpack and Turbopack production builds passed locally. Simulated interruptions covered host buffering, continued English audio, listener resumption and prefetching. Live recovery and phone latency still need the [two-phone rehearsal](#rehearsal-on-two-phones).
 
 ```sh
 npm test
@@ -151,7 +220,13 @@ npm run lint
 npm run build
 ```
 
-On 2026-12-25, Chromium checks of home, demo and host setup passed at 320, 375 and 1280 px without horizontal overflow. At 320 px the demo opened seven verses from live GetBible in each language. All 200 tests, both TypeScript checks and lint passed.
+On 2026-12-25, a connected room was created and ended without a host code on Convex development. All 224 automated tests, TypeScript and lint passed. The empty room did not exercise live Supermemory indexing or retrieval. The interpreter UI has since been removed from the app.
+
+On 2026-12-25 the French pilot passed 218 automated tests, both TypeScript checks, lint and the production build. Chromium verified invalid invite handling and ten synthetic audio switches. No live interpreter was connected.
+
+Earlier on 2026-12-25, 207 tests, lint, both TypeScript checks and production builds with Webpack and Turbopack passed. A local Convex backend and three isolated Chromium sessions verified listener counts, glossary substitution, reconnection, host teaching selection, private saves, download and the demo guide. The microphone input and browser translator were simulated. Real phone audio and live translation quality remain unverified.
+
+Earlier on 2026-12-25, Chromium checks of home, demo and host setup passed at 320, 375 and 1280 px without horizontal overflow. At 320 px the demo opened seven verses from live GetBible in each language. All 200 tests, both TypeScript checks and lint passed.
 
 Previously, all 200 tests, typechecking, lint and the production build passed locally. `npm run typecheck` now checks both the app and Convex TypeScript configurations. The synthetic replay produced seven hits with no misses or false positives. Chromium at 375 px showed the complete seven-verse demo passage from live GetBible in every enabled edition. The Scripture suite includes synthetic transcript replay, a mocked LiveKit data connection and simulated Convex rooms. A live GetBible check returned the expected chapter metadata and verse in all seven enabled editions. In an earlier check on 2026-12-24 all 82 tests, TypeScript, ESLint and the Turbopack production build passed. At 375 px, Chromium displayed all seven verses from the demo passage in all nine editions using live GetBible responses and restored each language preference after reload. The earlier three-edition check also verified retry after a simulated failure. Live microphone detection remains unverified.
 

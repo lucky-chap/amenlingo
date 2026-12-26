@@ -1,8 +1,12 @@
 "use client"
 import type { Announcement } from "@/lib/reference-packet"
 
-import { useState, useSyncExternalStore } from "react"
+import { useMutation } from "convex/react"
+import { api } from "@/convex/_generated/api"
+import { Study, SaveCaption } from "./study"
+import { useEffect, useState, useSyncExternalStore } from "react"
 import { Minus, Plus } from "lucide-react"
+import { recentKey, recentRooms } from "@/lib/companion"
 import { Player } from "@/lib/player"
 import { Channel } from "./channel"
 import { serviceReferences } from "@/lib/scripture"
@@ -70,6 +74,34 @@ export function Reader({
 }) {
   const [packet, receive] = useState<Announcement>()
   const [lang, setLang] = useState<Language>("en")
+  const [tab] = useState(() => crypto.randomUUID())
+  const date = room.serviceDate
+  const connectedGuide = !!room.partner
+  useEffect(() => {
+    if (!date) return
+    try {
+      const previous = recentRooms(sessionStorage.getItem(recentKey))
+      sessionStorage.setItem(
+        recentKey,
+        JSON.stringify(
+          [
+            { code, title: room.title, date, connected: connectedGuide },
+            ...previous.filter((r) => r.code !== code),
+          ].slice(0, 20)
+        )
+      )
+    } catch {
+      // Storage can be disabled. The room still works via its link.
+    }
+  }, [code, date, room.title, connectedGuide])
+  const beat = useMutation(api.rooms.heartbeat)
+  useEffect(() => {
+    if (!room.attendance || room.ended || !connected) return
+    const ping = () => void beat({ code, tab, lang }).catch(() => {})
+    ping()
+    const timer = setInterval(ping, 25000)
+    return () => clearInterval(timer)
+  }, [beat, code, tab, lang, connected, room.ended, room.attendance])
   const [player] = useState(() => new Player())
   const [firstTurn, setFirstTurn] = useState(0)
   const { turn } = useSyncExternalStore(
@@ -109,6 +141,7 @@ export function Reader({
           <Channel
             code={code}
             player={player}
+            frenchInterpreter={room.frenchInterpreter}
             liveAudio={room.liveAudio}
             receive={receive}
             firstTurn={firstTurn}
@@ -150,6 +183,7 @@ export function ReaderView({
   packet?: Announcement
   controls?: React.ReactNode
 }) {
+  const [saved, save] = useState<Room["captions"]>([])
   const [size, setSize] = useState(1)
   const { title, ended } = room
   const captions = readerCaptions(room.captions, lang)
@@ -198,6 +232,20 @@ export function ReaderView({
           </button>
         ))}
       </div>
+      {ended && live && !room.guide && (
+        <p className="study card">
+          {
+            {
+              en: "No study guide was enabled for this service. Choose a connected guide when hosting to see earlier sermons and Ask AI after the service.",
+              fr: "Aucun guide pour ce culte. Choisissez un guide connecté à la création pour consulter les sermons précédents et interroger l’IA.",
+              es: "No se activó una guía para este servicio. Elige una guía conectada al crear el servicio para ver sermones anteriores y consultar la IA.",
+            }[lang]
+          }
+        </p>
+      )}
+      {ended && room.guide && (
+        <Study room={room} lang={lang} saved={saved} size={size} share={live} />
+      )}
       <div className="card reading">
         <div className="row">
           {audio}
@@ -238,6 +286,14 @@ export function ReaderView({
             <p className="muted">{ended ? labels.empty : labels.waiting}</p>
           )}
         </div>
+        {room.guide && !ended && current && (
+          <SaveCaption
+            saved={saved}
+            save={save}
+            lang={lang}
+            line={room.captions.find((c) => c.sequence === current.sequence)!}
+          />
+        )}
         {controls}
       </div>
       {(room.captions.length > 0 ||

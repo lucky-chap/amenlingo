@@ -1,10 +1,26 @@
 # SermonBridge TODO
 
+## Finish these first
+
+1. **Audio reliability** — Test English, French and Spanish on two phones with a real microphone. Measure delay and listen for gaps.
+2. **Host authentication and archive isolation** — Add sign-in and verify each host can only read and write their own archive.
+3. **Continuous audio and reconnect recovery** — Trace disconnects and verify playback resumes without missing or repeating speech.
+4. **Supermemory and Ask AI** — Run two test services and verify Groq answers use relevant excerpts from both.
+
 ## Church feature roadmap
 
 Check off each item when implemented and record verification in [the build log](hackathon.md).
 
+### Connected study guides
+
+- [x] Create and end a connected room without a shared host code on Convex development.
+- [x] Reopen a finished connected guide from Recent sermons and verify local note persistence with a simulated guide.
+- [ ] Verify live Supermemory indexing and retrieval across two services using test content.
+- [ ] Add host sign-in and verify that two accounts cannot read or write each other’s archives.
+
 ### Scripture and interpretation
+
+[Human interpreter handoff is on hold](ROADMAP.md#on-hold).
 
 - [x] Detect English Scripture references and same-chapter ranges in captions.
 - [x] Show localized references, recent passages and expandable Bible text in the reader and demo.
@@ -13,7 +29,7 @@ Check off each item when implemented and record verification in [the build log](
 - [x] Set service defaults and remember each listener’s Bible version per language.
 - [ ] Verify shared pins and service defaults on separate live devices.
 - [ ] Prototype [Scripture detection by meaning](#scripture-detection-by-meaning) with Supermemory as the next Scripture integration.
-- [ ] Add church vocabulary, biblical names and optional sermon outline preparation.
+- [ ] Extend the per-service glossary with reusable church vocabulary, biblical names and optional sermon outline preparation.
 - [ ] Evaluate AssemblyAI speech-to-speech for faithful interpretation.
 - [ ] Evaluate Twi, Ga, Ewe, Hausa, Yoruba and Igbo with native speakers.
 
@@ -46,13 +62,14 @@ Check off each item when implemented and record verification in [the build log](
 
 ### Personal study and follow-up
 
-- [ ] Add private bookmarks, highlights, notes and export.
-- [ ] Offer church-approved recaps, references, key points and reflection questions.
+- [ ] Extend temporary caption saves and text export with persistent private bookmarks, highlights and notes.
+- [ ] Add church review and approval for recaps and tailored reflection questions alongside existing excerpts and host-selected teachings.
 - [ ] Provide translated transcripts with consent and retention controls.
 
-## Next priority — continuous audio streaming
+## Continuous audio streaming
 
-- [ ] Diagnose repeated WebSocket reconnects. Identify whether Convex, AssemblyAI or both disconnect. Record sanitized close codes and timing, then verify recovery without duplicate turns or playback.
+- [x] Separate transcription recovery from English delivery, add host diagnostics and simulate outages and ordered playback.
+- [ ] Reproduce the original reconnects on live devices. Compare Convex status with speech close codes and recovery timing. Check for duplicate turns or playback.
 - [x] Add optional LiveKit WebRTC for English using the existing capture.
 - [ ] Verify LiveKit Cloud audio and failover on separate devices.
 - [x] Support experimental multipart streaming of AssemblyAI speech as it is generated for each finalized translation. Share one audio stream per language across French and Spanish listeners. Keep captions synchronized with playback.

@@ -1,3 +1,5 @@
+import { revoke } from "./handoff"
+import { withTerms } from "../lib/glossary"
 import { ConvexError, v } from "convex/values"
 import { internal } from "./_generated/api"
 import {
@@ -21,10 +23,12 @@ import {
   translateTurn,
 } from "./providers"
 
+const sessionArgs = { ...host, resume: v.optional(v.string()) }
+
 export const reserve = internalMutation({
-  args: host,
+  args: sessionArgs,
   returns: v.object({ seconds: v.number(), streamId: v.string() }),
-  handler: async (ctx, { code, hostKey }) => {
+  handler: async (ctx, { code, hostKey, resume }) => {
     const room = await activeRoom(ctx, code, hostKey)
     if (!env.ASSEMBLYAI_API_KEY)
       throw new ConvexError("Speech is not configured.")
@@ -38,6 +42,12 @@ export const reserve = internalMutation({
       !(await limiter.limit(ctx, "totalTokens")).ok
     )
       throw new ConvexError("Microphone restart limit reached.")
+    if (resume !== undefined) {
+      if (resume !== room.streamId)
+        throw new ConvexError("Inactive microphone.")
+      return { seconds, streamId: resume }
+    }
+    await revoke(ctx, room)
     const streamId = crypto.randomUUID()
     await ctx.db.patch("rooms", room._id, {
       streamId,
@@ -49,7 +59,7 @@ export const reserve = internalMutation({
 })
 
 export const token = action({
-  args: host,
+  args: sessionArgs,
   returns: v.object({
     token: v.string(),
     livekit: v.optional(v.boolean()),
@@ -95,7 +105,10 @@ export const generate = internalAction({
     let failure: "limit" | "access" | "model" | "busy" | "other" | undefined
     try {
       if (!text) {
-        text = await translateTurn(en, lang)
+        text = await withTerms(en, lang, job.glossary, (s) =>
+          translateTurn(s, lang)
+        )
+        if (text.length > 1200) throw Error("Translation too long")
         if (!(await ctx.runMutation(internal.audio.translated, { id, text })))
           return null
       }

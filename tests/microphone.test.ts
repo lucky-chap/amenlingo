@@ -48,12 +48,13 @@ function setup() {
   const callbacks = {
     token: vi.fn(async () => ({
       token: "temporary",
-      streamId: "mic" + sockets.length,
+      streamId: "mic0",
       seconds: 1800,
     })),
     upload: vi.fn<(clip: { chunk: number }) => Promise<null>>(async () => null),
     audioNotice: vi.fn(),
     audioState: vi.fn(),
+    stats: vi.fn(),
     status: vi.fn(),
     final: vi.fn(),
     draft: vi.fn(),
@@ -125,7 +126,10 @@ test("one stream carries interim, deduplicated finals, buffered PCM, reconnect a
   expect(next.send).toHaveBeenLastCalledWith('{"type":"Terminate"}')
   next.event(final)
   next.event({ type: "Termination" })
-  expect(mic.final.mock.calls.map(([, id]) => id)).toEqual(["mic0:0", "mic1:0"])
+  expect(mic.final.mock.calls.map(([, id]) => id)).toEqual([
+    "mic0:1:0",
+    "mic0:3:0",
+  ])
   expect(track.stop).toHaveBeenCalledOnce()
   expect(mic.done).toHaveBeenCalledOnce()
 })
@@ -387,7 +391,7 @@ test.each([true, false])(
     ws.event(final)
     expect(mic.final).toHaveBeenCalledExactlyOnceWith(
       "Final",
-      "mic0:1",
+      "mic0:1:1",
       expect.any(Number)
     )
     ws.event({ ...turn, turn_order: 2 })
@@ -420,7 +424,7 @@ test("quiet pauses and isolated noise do not trigger warnings or translate non-s
     ws.event({ type: "Turn", turn_order, transcript, end_of_turn: true })
   expect(mic.final).toHaveBeenCalledExactlyOnceWith(
     "Go",
-    "mic0:3",
+    "mic0:1:3",
     expect.any(Number)
   )
   mic.stop(true)
@@ -479,4 +483,110 @@ test("a prolonged outage releases the microphone", async () => {
   await vi.advanceTimersByTimeAsync(61000)
   expect(mic.error).toHaveBeenCalledWith(expect.stringMatching(/offline/))
   expect(mic.done).toHaveBeenCalledOnce()
+})
+
+test("speech renewal leaves the published LiveKit track untouched", async () => {
+  const callbacks = setup()
+  const close = vi.fn()
+  const relay = vi.fn(
+    (
+      _track: MediaStreamTrack,
+      _id: string,
+      _fail: () => void,
+      ready: () => void
+    ) => {
+      ready()
+      return close
+    }
+  )
+  const mic = microphone({
+    ...callbacks,
+    relay,
+    token: async () => ({
+      streamId: "mic",
+      token: "temporary",
+      seconds: 1800,
+      livekit: true,
+    }),
+  })
+  await mic.start()
+  sockets[0].event({ type: "Begin" })
+  sockets[0].close()
+  feedSeconds(1)
+  expect(close).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1000)
+  sockets[1].event({ type: "Begin" })
+  feedSeconds(1)
+  expect(relay).toHaveBeenCalledOnce()
+  expect(callbacks.upload).not.toHaveBeenCalled()
+  expect(sockets[1].send).toHaveBeenCalledTimes(20)
+  expect(callbacks.stats).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      interruptions: 1,
+      recoveryMs: 1000,
+      bufferedMs: 0,
+    })
+  )
+  mic.stop(true)
+  expect(close).toHaveBeenCalledOnce()
+})
+
+test.each([5, 10, 20])(
+  "offline for %i seconds preserves only unsent frames in order within ten seconds",
+  async (seconds) => {
+    const mic = setup()
+    await mic.start()
+    sockets[0].event({ type: "Begin" })
+    feedSeconds(1)
+    mic.setConnected(false)
+    const frame = (n: number) => {
+      const data = new ArrayBuffer(3200)
+      new Int32Array(data)[0] = n
+      port.onmessage?.({ data })
+    }
+    for (let i = 0; i < seconds * 10; i++) {
+      frame(i)
+      await vi.advanceTimersByTimeAsync(100)
+    }
+    mic.setConnected(true)
+    await vi.advanceTimersByTimeAsync(1000)
+    sockets[1].event({ type: "Begin" })
+    const retained = Math.min(100, seconds * 10)
+    for (let i = 0; i < retained; i++) frame(seconds * 10 + i)
+    expect(
+      sockets[1].send.mock.calls.map(([data]) => new Int32Array(data)[0])
+    ).toEqual(
+      Array.from(
+        { length: retained * 2 },
+        (_, i) => seconds * 10 - retained + i
+      )
+    )
+    expect(mic.stats).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        bufferedMs: 0,
+        droppedMs: Math.max(0, seconds - 10) * 1000,
+      })
+    )
+    expect(mic.upload.mock.calls[1][0].chunk).toBe(2)
+    expect(mic.token).toHaveBeenLastCalledWith("mic0")
+    mic.stop(true)
+  }
+)
+
+test("speech outage beyond a minute keeps healthy English clips running and caps retry delay", async () => {
+  const mic = setup()
+  await mic.start()
+  sockets[0].event({ type: "Begin" })
+  mic.token.mockRejectedValue(new Error())
+  sockets[0].close()
+  for (let i = 0; i < 61; i++) {
+    feedSeconds(1)
+    await vi.advanceTimersByTimeAsync(1000)
+  }
+  expect(mic.upload).toHaveBeenCalledTimes(61)
+  expect(mic.token).toHaveBeenCalledTimes(8)
+  expect(track.stop).not.toHaveBeenCalled()
+  mic.stop(true)
+  await vi.advanceTimersByTimeAsync(30000)
+  expect(mic.token).toHaveBeenCalledTimes(8)
 })

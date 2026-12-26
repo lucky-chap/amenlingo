@@ -13,7 +13,25 @@ export const scriptureSettings = v.object({
   fr: v.string(),
   es: v.string(),
 })
+export const phase = v.union(
+  ...(
+    ["invited", "joined", "ready", "requested", "publishing", "live"] as const
+  ).map((s) => v.literal(s))
+)
+export const earlierGuide = v.object({
+  title: v.string(),
+  date: v.number(),
+  text: v.string(),
+})
 export const publicRoom = {
+  frenchPilot: v.optional(v.boolean()),
+  frenchInterpreter: v.optional(v.string()),
+  teachings: v.optional(
+    v.array(v.object({ sequence: v.number(), ...textFields }))
+  ),
+  guide: v.optional(v.array(v.object({ sequence: v.number(), ...textFields }))),
+  attendance: v.optional(v.boolean()),
+
   referenceRevision: v.optional(v.number()),
   referenceTurns: v.optional(v.array(v.number())),
   earlierReferences: v.optional(v.array(v.string())),
@@ -53,12 +71,27 @@ export const metadata = {
 export default defineSchema({
   rooms: defineTable({
     ...publicRoom,
+    studyNamespace: v.optional(v.string()),
+    related: v.optional(v.array(earlierGuide)),
+    archiveStatus: v.optional(v.string()),
     referenceCursor: v.optional(
       v.object({
         context: v.optional(v.string()),
         tail: v.optional(v.string()),
       })
     ),
+    handoff: v.optional(
+      v.object({
+        id: v.string(),
+        stream: v.string(),
+        phase,
+        deadline: v.number(),
+        invite: v.optional(v.string()),
+        key: v.optional(v.string()),
+        requestedUntil: v.optional(v.number()),
+      })
+    ),
+    glossary: v.optional(v.string()),
     code: v.string(),
     hostKey: v.string(),
     speechUntil: v.optional(v.number()),
@@ -71,6 +104,14 @@ export default defineSchema({
     "by_room_turn",
     ["roomId", "turnId"]
   ),
+  listeners: defineTable({
+    roomId: v.id("rooms"),
+    tab: v.string(),
+    lang: language,
+    seen: v.number(),
+  })
+    .index("by_tab", ["roomId", "tab"])
+    .index("by_seen", ["roomId", "seen"]),
   segments: defineTable({
     ...metadata,
     roomId: v.id("rooms"),

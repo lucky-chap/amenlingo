@@ -83,6 +83,7 @@ const copy = {
 
 export function Channel({
   code,
+  frenchInterpreter,
   liveAudio,
   receive,
   player,
@@ -95,6 +96,7 @@ export function Channel({
 }: {
   code: string
   receive: (a: Announcement) => void
+  frenchInterpreter?: string
   liveAudio?: string
   player: Player
   firstTurn: number
@@ -106,31 +108,26 @@ export function Channel({
 }) {
   const startOnJoin = useRef(!ended)
   const relay = lang === "en" && !ended ? liveAudio : undefined
+  const interpreter =
+    lang === "fr" && !ended && connected ? frenchInterpreter : undefined
   const join = useAction(api.livekit.join)
   const [failed, setFailed] = useState<string>()
   const retry = useRef({ stream: liveAudio, count: 0 })
   useEffect(() => {
     if (retry.current.stream !== liveAudio)
       retry.current = { stream: liveAudio, count: 0 }
-    if (
-      !failed ||
-      failed !== liveAudio ||
-      !connected ||
-      ended ||
-      retry.current.count >= 3
-    )
-      return
+    if (!failed || failed !== liveAudio || !connected || ended) return
     const timer = setTimeout(
       () => {
         retry.current.count++
         setFailed(undefined)
       },
-      2000 * 2 ** retry.current.count
+      Math.min(30000, 2000 * 2 ** retry.current.count)
     )
     return () => clearTimeout(timer)
   }, [failed, liveAudio, connected, ended])
   const clips = useQuery(api.audio.channel, relay ? "skip" : { code, lang })
-  const { mode, delay, gap, turn } = useSyncExternalStore(
+  const { interpreting, mode, delay, gap, turn } = useSyncExternalStore(
     player.subscribe,
     player.snapshot,
     player.snapshot
@@ -154,16 +151,29 @@ export function Channel({
   useEffect(() => {
     if (!liveAudio || ended || liveAudio === failed) return
     return openLiveAudio({
-      audio: !!relay && playing,
+      identity: interpreter,
+      audio: !!(relay || interpreter) && playing,
       receive,
       ticket: () => join({ code, streamId: liveAudio }),
       listen: (track) => {
         if (track) retry.current.count = 0
-        player.attachLive(track)
+        if (interpreter) player.interpret(track)
+        else player.attachLive(track)
       },
       failed: () => setFailed(liveAudio),
     })
-  }, [relay, playing, failed, code, join, player, liveAudio, ended, receive])
+  }, [
+    interpreter,
+    relay,
+    playing,
+    failed,
+    code,
+    join,
+    player,
+    liveAudio,
+    ended,
+    receive,
+  ])
   const last = clips?.find((c) => c.sequence === turn) ?? clips?.at(-1)
   const latest = last && last.sequence >= firstTurn ? last : undefined
   const translated = captions.find((c) => c.sequence === latest?.sequence)?.[
@@ -238,7 +248,11 @@ export function Channel({
           {lang !== "en" && (
             <>
               {connected && " · "}
-              {!latest && !ended ? labels.waiting : labels.source}
+              {interpreting
+                ? "Interprète en direct"
+                : !latest && !ended
+                  ? labels.waiting
+                  : labels.source}
             </>
           )}
         </p>
@@ -251,7 +265,7 @@ export function Channel({
           </button>
         </p>
       )}
-      {(gap || unavailable) && (
+      {!interpreting && (gap || unavailable) && (
         <p role="alert">
           {latest?.status === "failed"
             ? lang !== "en" && !translated

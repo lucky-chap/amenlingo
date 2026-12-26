@@ -23,6 +23,7 @@ type Source = {
 }
 type Mode = "off" | "paused" | "playing" | "buffering" | "blocked"
 export type Playback = {
+  interpreting?: boolean
   turn?: number
   mode: Mode
   delay: number
@@ -52,6 +53,7 @@ export class Player {
   private played: Partial<Record<Language, number>> = {}
   private sources: Source[] = []
   private downloads: Download[] = []
+  private prefetchUntil = 0
   private paused = false
   private gapAfter?: number
   private blocked = false
@@ -77,7 +79,11 @@ export class Player {
       this.clear()
       this.lang = lang
       if (firstTurn && lang !== "en" && this.context)
-        this.cursor = Math.max(firstTurn - 1, this.completedTranslation)
+        this.cursor = Math.max(
+          firstTurn - 1,
+          this.completedTranslation,
+          this.played[lang] ?? 0
+        )
     }
     const last = clips?.at(-1)
     if (
@@ -109,6 +115,28 @@ export class Player {
     this.display()
   }
 
+  // AI keeps playing until a usable French microphone arrives. While it is
+  // attached, advance the playback floor even though clips are never scheduled.
+  interpret(track: MediaStreamTrack | null) {
+    if (this.lang !== "fr") return
+    if (!track) {
+      if (!this.liveSource) return
+      this.liveSource.disconnect()
+      this.liveSource = undefined
+      this.cursor = this.played.fr
+      this.pump()
+      return
+    }
+    const ctx = this.context
+    if (!ctx || this.paused || this.blocked || track.readyState === "ended")
+      return
+    const source = ctx.createMediaStreamSource(new MediaStream([track]))
+    this.clear()
+    this.liveSource = source
+    source.connect(ctx.destination)
+    this.pump()
+  }
+
   private clear() {
     this.liveSource?.disconnect()
     this.liveSource = undefined
@@ -118,6 +146,7 @@ export class Player {
       node.onended = null
       node.stop()
     }
+    this.prefetchUntil = 0
     this.sources = []
     this.cursor = undefined
     this.part = 0
@@ -163,7 +192,7 @@ export class Player {
   }
 
   live = () => {
-    if (this.liveId) return this.play()
+    if (this.liveId || this.liveSource) return this.play()
     const latest = this.clips.at(-1)?.sequence
     if (
       this.sources[0]?.sequence !== latest &&
@@ -194,8 +223,10 @@ export class Player {
             : current || this.liveSource
               ? "playing"
               : "buffering"
-    const next =
-      this.downloads[0]?.clip ?? nextClip(this.clips, this.cursor)?.clip
+    const interpreting = !!this.liveSource && this.lang === "fr"
+    const next = interpreting
+      ? undefined
+      : (this.downloads[0]?.clip ?? nextClip(this.clips, this.cursor)?.clip)
     const at =
       current && context
         ? current.at + Math.max(0, context.currentTime - current.start) * 1000
@@ -210,18 +241,33 @@ export class Player {
         : (current?.sequence ??
           (this.part || this.downloads[0]?.index ? next?.sequence : undefined))
     if (
+      !!this.state.interpreting === interpreting &&
       this.state.turn === turn &&
       this.state.mode === mode &&
       this.state.delay === delay &&
       this.state.gap === (this.gapAfter !== undefined)
     )
       return
-    this.state = { turn, mode, delay, gap: this.gapAfter !== undefined }
+    this.state = {
+      interpreting,
+      turn,
+      mode,
+      delay,
+      gap: this.gapAfter !== undefined,
+    }
     for (const notify of this.listeners) notify()
   }
 
   private pump() {
     const ctx = this.context
+    if (this.liveSource && this.lang === "fr") {
+      this.played.fr = Math.max(
+        this.played.fr ?? 0,
+        this.clips.at(-1)?.sequence ?? 0
+      )
+      this.cursor = this.played.fr
+      return this.display()
+    }
     if (
       !ctx ||
       ctx.state !== "running" ||
@@ -246,7 +292,10 @@ export class Player {
       }
     }
 
-    const limit = this.lang === "en" || this.part ? 3 : 2
+    const limit =
+      this.lang === "en" || this.part || ctx.currentTime < this.prefetchUntil
+        ? 3
+        : 2
     while (this.sources.length + this.downloads.length < limit) {
       // Downloads may overlap. Only the head of the queue can start playback.
       const next = nextClip(this.clips, this.cursor)
@@ -318,6 +367,21 @@ export class Player {
         }
       }
       if (!url) throw new Error()
+      // Preserve the queued position through a brief device outage. The
+      // existing download timeout and language switches cancel this wait.
+      const signal = controller.signal
+      if (globalThis.navigator?.onLine === false && !signal.aborted) {
+        await new Promise<void>((resolve) => {
+          const resume = () => {
+            window.removeEventListener("online", resume)
+            signal.removeEventListener("abort", resume)
+            resolve()
+          }
+          signal.addEventListener("abort", resume)
+          window.addEventListener("online", resume)
+        })
+      }
+      if (signal.aborted) throw new Error()
       const response = await fetch(url, {
         signal: controller.signal,
         credentials: "omit",
@@ -373,6 +437,10 @@ export class Player {
       if (this.gapAfter !== undefined && clip.sequence > this.gapAfter)
         this.gapAfter = undefined
       this.sources.shift()
+      // A pending download missed the playback boundary. Give subsequent
+      // turns one extra slot without adding startup delay.
+      if (!this.sources.length && this.downloads.length)
+        this.prefetchUntil = ctx.currentTime + 30
       this.pump()
     }
     let duration = Math.max(0, buffer.duration - skip)

@@ -8,8 +8,15 @@ import {
   useState,
 } from "react"
 import { Languages, Mic, MicOff, Radio, Send } from "lucide-react"
-import { useConvexConnectionState, useMutation, useQuery } from "convex/react"
+import type { FunctionReturnType } from "convex/server"
+import {
+  useConvex,
+  useConvexConnectionState,
+  useMutation,
+  useQuery,
+} from "convex/react"
 import { api } from "@/convex/_generated/api"
+import { MicCheck } from "./mic-check"
 import { HostSettings } from "@/components/host-settings"
 import { ScriptureSettings } from "./scripture-settings"
 import { useLanguagePacks } from "@/hooks/use-language-packs"
@@ -20,20 +27,54 @@ import { serviceError, type Caption, type Words } from "@/lib/service"
 import { loadTranslators, translate } from "@/lib/translation"
 
 export function Publisher({
+  study,
+  attendance,
   shutdownRef,
   code,
   hostKey,
   latest,
 }: {
+  study: boolean
+  attendance?: boolean
   shutdownRef: Ref<() => void>
   code: string
   hostKey: string
   latest?: Caption
 }) {
+  const [translationMs, recordTime] = useState<number>()
+  const client = useConvex()
+  const [dashboard, setDashboard] =
+    useState<FunctionReturnType<typeof api.rooms.dashboard>>()
+  useEffect(() => {
+    if (!attendance) return
+    let disposed = false
+    let timer: ReturnType<typeof setTimeout>
+    async function update() {
+      try {
+        const counts = await client.query(api.rooms.dashboard, {
+          code,
+          hostKey,
+          refresh: Date.now(),
+        })
+        if (!disposed) setDashboard(counts)
+      } catch {
+        // The connection banner reports outages. Keep the active glossary.
+      } finally {
+        if (!disposed) timer = setTimeout(update, 10000)
+      }
+    }
+    void update()
+    return () => {
+      disposed = true
+      clearTimeout(timer)
+    }
+  }, [attendance, client, code, hostKey])
+  const glossary = dashboard?.glossary
+  const loadingTerms = attendance && !dashboard
   const publish = useMutation(api.rooms.publish)
   const { isWebSocketConnected } = useConvexConnectionState()
   const settings = useQuery(api.rooms.settings)
-  const mic = useMicrophone(code, hostKey, isWebSocketConnected)
+  const mic = useMicrophone(code, hostKey)
   useImperativeHandle(shutdownRef, () => mic.shutdown, [mic.shutdown])
   const { mode, missing, translators, download } = useLanguagePacks()
   const [serverTyped, setServerTyped] = useState(false)
@@ -43,6 +84,7 @@ export function Publisher({
   const [prepared, setPrepared] = useState(false)
   const [step, setStep] = useState(0)
   const queue = useRef(Promise.resolve())
+  const [missed, setMissed] = useState(0)
   const backlog = useRef(0)
 
   function send(
@@ -51,17 +93,23 @@ export function Publisher({
     turnId: string = crypto.randomUUID(),
     capturedAt = Date.now()
   ) {
-    if (++backlog.current === 10) {
-      mic.stop()
-      setError(
-        "Broadcast paused so pending captions can catch up. Start again when ready."
-      )
+    if (backlog.current >= 10) {
+      setMissed((count) => count + 1)
+      return
     }
+    backlog.current++
     setPending((count) => count + 1)
     // Start local translation immediately. Only publication needs to wait for
     // earlier turns, including any still awaiting a Convex acknowledgement.
     const browser = translators.current
-    const translation = translate(input, browser ?? {})
+    const started = performance.now()
+    const translation = translate(input, browser ?? {}, glossary).then(
+      (text) => {
+        if (browser && (!input.fr || !input.es) && text.fr && text.es)
+          recordTime(Math.round(performance.now() - started))
+        return text
+      }
+    )
     queue.current = queue.current
       .then(async () => {
         if (backlog.current < 10) setError("")
@@ -104,6 +152,24 @@ export function Publisher({
       <div className="card composer">
         <h2>Live captions</h2>
         <HostSettings />
+        {dashboard && (
+          <div className="metrics">
+            <p>
+              Listeners · {dashboard.en} EN · {dashboard.fr} FR · {dashboard.es}{" "}
+              ES
+            </p>
+            <p className="muted">
+              {dashboard.limited ? "Latest 500 tabs" : "Active tabs"} in the
+              last minute{glossary ? " · Glossary enabled" : ""}
+            </p>
+            {translationMs !== undefined && (
+              <p className="muted">
+                Last local translation · {translationMs} ms
+              </p>
+            )}
+          </div>
+        )}
+        {!mic.listening && <MicCheck />}
         <ScriptureSettings code={code} hostKey={hostKey} />
         <p className="hint" role="status">
           {mode === "checking"
@@ -134,6 +200,7 @@ export function Publisher({
             disabled={
               !mic.listening &&
               (!isWebSocketConnected ||
+                loadingTerms ||
                 !settings?.speech ||
                 mode !== "ready" ||
                 pending > 0)
@@ -160,6 +227,37 @@ export function Publisher({
         <p role="status" className="muted">
           Transcription · {mic.status}
         </p>
+        {missed > 0 && (
+          <p role="alert">
+            Caption queue full. Skipped {missed} captions during this session.
+            Check for missing references.
+          </p>
+        )}
+        {(mic.listening || mic.stats) && (
+          <details className="muted">
+            <summary>Audio diagnostics</summary>
+            <p>
+              Convex · {isWebSocketConnected ? "Connected" : "Reconnecting"} ·{" "}
+              {pending} captions pending
+            </p>
+            <p>
+              English · {mic.audioState ?? "Inactive"} · AssemblyAI ·{" "}
+              {mic.status}
+            </p>
+            <p>
+              Speech interruptions · {mic.stats?.interruptions ?? 0} · Last
+              socket close code · {mic.stats?.closeCode ?? "—"}
+            </p>
+            <p>
+              Last recovery · {mic.stats?.recoveryMs ?? "—"} ms · First word to
+              final · {mic.stats?.captionMs ?? "—"} ms
+            </p>
+            <p>
+              Speech buffer · {mic.stats?.bufferedMs ?? 0} ms · Dropped ·{" "}
+              {mic.stats?.droppedMs ?? 0} ms
+            </p>
+          </details>
+        )}
         {mic.audioState && (
           <div className="audio-source" role="status">
             <Radio size={17} aria-hidden />
@@ -210,7 +308,7 @@ export function Publisher({
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            if (words.en.trim() && !pending) send(words, true)
+            if (!loadingTerms && words.en.trim() && !pending) send(words, true)
           }}
         >
           <div className="row">
@@ -282,7 +380,12 @@ export function Publisher({
           {error && <p role="alert">{error}</p>}
           <button
             className="primary"
-            disabled={pending > 0 || !words.en.trim() || !isWebSocketConnected}
+            disabled={
+              loadingTerms ||
+              pending > 0 ||
+              !words.en.trim() ||
+              !isWebSocketConnected
+            }
           >
             {pending > 0 ? "Sending…" : "Send caption"}
             <Send size={17} />
@@ -292,7 +395,9 @@ export function Publisher({
       {latest && (
         <div className="card latest" aria-live="polite">
           <h2>Last sent</h2>
+          {study && <Teachings code={code} hostKey={hostKey} latest={latest} />}
           <VoiceStatus
+            glossary={glossary}
             key={"fr" + latest.sequence}
             code={code}
             hostKey={hostKey}
@@ -300,6 +405,7 @@ export function Publisher({
             line={latest}
           />
           <VoiceStatus
+            glossary={glossary}
             key={"es" + latest.sequence}
             code={code}
             hostKey={hostKey}
@@ -316,6 +422,7 @@ export function Publisher({
 }
 
 function VoiceStatus({
+  glossary,
   code,
   lang,
   hostKey,
@@ -323,6 +430,7 @@ function VoiceStatus({
 }: {
   code: string
   lang: "fr" | "es"
+  glossary?: string
   line: Caption
   hostKey: string
 }) {
@@ -337,9 +445,9 @@ function VoiceStatus({
       if (!text) {
         const local = await loadTranslators(AbortSignal.timeout(90000))
         try {
-          text = await local[lang].translate(line.en, {
-            signal: AbortSignal.timeout(7000),
-          })
+          text = (
+            await translate({ en: line.en }, { [lang]: local[lang] }, glossary)
+          )[lang]
         } finally {
           local.fr.destroy()
           local.es.destroy()
@@ -410,7 +518,69 @@ function VoiceStatus({
   }
   return (
     <small className="muted">
-      {lang === "fr" ? "French" : "Spanish"} audio · {status}{" "}
+      {lang === "fr" ? "French" : "Spanish"} audio · {status}
+      {clip.translatedAt &&
+        " · translated in " +
+          (Math.max(0, clip.translatedAt - clip.capturedAt) / 1000).toFixed(1) +
+          "s"}
+      {clip.playableAt &&
+        " · voice ready in " +
+          (Math.max(0, clip.playableAt - clip.capturedAt) / 1000).toFixed(1) +
+          "s"}{" "}
     </small>
+  )
+}
+
+function Teachings({
+  code,
+  hostKey,
+  latest,
+}: {
+  code: string
+  hostKey: string
+  latest: Caption
+}) {
+  const selected = useQuery(api.rooms.selections, { code, hostKey })
+  const update = useMutation(api.rooms.teaching)
+  const [error, setError] = useState("")
+  async function choose(sequence: number, include: boolean) {
+    try {
+      setError("")
+      await update({ code, hostKey, sequence, include })
+    } catch (err) {
+      setError(serviceError(err, "Could not update the guide."))
+    }
+  }
+  return (
+    <div>
+      <button
+        className="text-link"
+        disabled={
+          !selected ||
+          selected.length >= 5 ||
+          selected.some((c) => c.sequence === latest.sequence)
+        }
+        onClick={() => choose(latest.sequence, true)}
+      >
+        Add to key teachings
+      </button>
+      {!!selected?.length && (
+        <details>
+          <summary>Key teachings ({selected.length}/5)</summary>
+          {selected.map((c) => (
+            <div key={c.sequence}>
+              {c.en}{" "}
+              <button
+                className="text-link"
+                onClick={() => choose(c.sequence, false)}
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+        </details>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </div>
   )
 }

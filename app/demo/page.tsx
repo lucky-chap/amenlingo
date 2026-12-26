@@ -105,11 +105,15 @@ export default function Demo() {
     <>
       <Header />
       <main className="room">
+        <div className="center solo-entry">
+        </div>
         <ReaderView
+          key={title}
           room={{
             title,
             captions: captions.slice(0, index + 1),
             ended: finished,
+            guide: finished ? captions : [],
           }}
           lang={lang}
           changeLanguage={(key) => {
@@ -176,13 +180,14 @@ export default function Demo() {
                   {Math.min(index + 1, captions.length)} / {captions.length}
                 </span>
                 <button
-                  disabled={index >= captions.length - 1}
+                  disabled={finished}
                   onClick={() => {
                     setIssue(null)
                     setIndex(index + 1)
                   }}
                 >
-                  Next <SkipForward size={17} />
+                  {index === captions.length - 1 ? "Study guide" : "Next"}{" "}
+                  <SkipForward size={17} />
                 </button>
               </div>
               <div className="demo-options">

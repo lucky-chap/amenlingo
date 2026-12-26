@@ -30,6 +30,7 @@ test("the join code reveals only public data, even after a caption", async () =>
   await t.mutation(publish, { ...host, ...words })
   expect(await t.query(watch, { code: host.code })).toEqual({
     title: "Welcome",
+    attendance: true,
     referenceRevision: 0,
     ended: false,
     captions: [{ sequence: 1, ...words }],
@@ -250,4 +251,190 @@ test("Genesis 2:3 reaches French listeners with either backend and stays dismiss
     replacement: "",
   })
   expect(serviceReferences(await load())).toEqual([])
+})
+
+test("study sampling is opt-in, bounded, released on end and deleted on expiry", async () => {
+  const t = setup()
+  const host = await t.mutation(create, { title: "A", study: true })
+  const key = { code: host.code }
+  for (let i = 1; i <= 70; i++) {
+    await t.mutation(publish, { ...host, en: "Line " + i })
+    vi.advanceTimersByTime(1000)
+  }
+  expect((await t.query(watch, key))?.guide).toEqual([])
+  await t.mutation(end, host)
+  expect((await t.query(watch, key))?.serviceDate).toEqual(expect.any(Number))
+  const guide = (await t.query(watch, key))?.guide
+  expect(guide?.length).toBeLessThanOrEqual(16)
+  expect(guide?.at(0)?.sequence).toBe(1)
+  expect(guide?.at(-1)?.sequence).toBe(70)
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  expect(await t.query(watch, key)).toBeNull()
+})
+test("glossary and counts are host-only and listener tabs move languages and age out", async () => {
+  const t = setup()
+  const glossary = "Peace | Paix | Paz"
+  const host = await t.mutation(create, { title: "A", glossary })
+  const tab = { code: host.code, tab: crypto.randomUUID() }
+  await t.mutation(api.rooms.heartbeat, { ...tab, lang: "fr" })
+  await t.mutation(api.rooms.heartbeat, { ...tab, lang: "es" })
+  expect(
+    await t.query(api.rooms.dashboard, { ...host, refresh: 0 })
+  ).toMatchObject({ fr: 0, es: 1, glossary })
+  expect(
+    await t.query(api.rooms.dashboard, {
+      ...host,
+      hostKey: "other",
+      refresh: 0,
+    })
+  ).toBeNull()
+  expect(await t.query(watch, { code: host.code })).not.toHaveProperty(
+    "glossary"
+  )
+  vi.advanceTimersByTime(61000)
+  expect(
+    await t.query(api.rooms.dashboard, { ...host, refresh: 1 })
+  ).toMatchObject({ fr: 0, es: 0 })
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  expect(await t.run((ctx) => ctx.db.query("listeners").first())).toBeNull()
+})
+test("invalid glossary entries fail at room creation", async () => {
+  const t = setup()
+  for (const glossary of ["a|b", "a|b|c\nA|d|e", "a|b|3:16", "a| |c"])
+    await expect(t.mutation(create, { title: "A", glossary })).rejects.toThrow(
+      /unique English/
+    )
+})
+
+test("only the host can curate five teachings and release them after the service", async () => {
+  const t = setup()
+  const host = await t.mutation(create, { title: "Study", study: true })
+  const key = { code: host.code }
+  const mark = { ...host, sequence: 1, include: true }
+  await expect(
+    t.mutation(api.rooms.teaching, { ...mark, hostKey: "wrong" })
+  ).rejects.toThrow(/Only the host/)
+  for (let i = 1; i <= 6; i++)
+    await t.mutation(publish, { ...host, en: "Line " + i })
+  for (let i = 1; i <= 5; i++)
+    await t.mutation(api.rooms.teaching, { ...mark, sequence: i })
+  await expect(
+    t.mutation(api.rooms.teaching, { ...mark, sequence: 6 })
+  ).rejects.toThrow(/five/)
+  await t.mutation(api.rooms.teaching, { ...mark, include: false })
+  expect((await t.query(watch, key))?.teachings).toBeUndefined()
+  expect(
+    await t.query(api.rooms.selections, { ...host, hostKey: "wrong" })
+  ).toEqual([])
+  await t.mutation(end, host)
+  expect(
+    (await t.query(watch, key))?.teachings?.map((c) => c.sequence)
+  ).toEqual([2, 3, 4, 5])
+})
+
+test("connected study shares earlier excerpts, scopes access and caps questions", async () => {
+  vi.stubEnv("SUPERMEMORY_API_KEY", "test")
+  vi.stubEnv("SERMON_NAMESPACE", "test-series")
+  vi.stubEnv("GROQ_API_KEY", "test")
+  const request = vi.fn(async (url: string) =>
+    Response.json(
+      url.endsWith("/search")
+        ? {
+            results: [
+              {
+                chunk: "Earlier",
+                included: {
+                  document: {
+                    metadata: { source: "sermonbridge", date: 1, title: "A" },
+                  },
+                },
+              },
+            ],
+          }
+        : url.endsWith("/document")
+          ? { id: "abc", status: "queued" }
+          : { choices: [{ message: { content: "Answer [1]" } }] }
+    )
+  )
+  vi.stubGlobal("fetch", request)
+  try {
+    const t = setup()
+    const host = await t.mutation(create, {
+      title: "B",
+      partnerStudy: true,
+    })
+    const args = { code: host.code, lang: "en" as const, question: "What?" }
+    expect(await t.action(api.study.ask, args)).toBeNull()
+    await t.mutation(publish, {
+      ...host,
+      en: "Test line",
+      fr: "Test",
+      es: "Test",
+    })
+    await t.mutation(end, host)
+    await t.finishInProgressScheduledFunctions()
+    await vi.advanceTimersByTimeAsync(1)
+    await t.finishInProgressScheduledFunctions()
+    const room = await t.query(watch, { code: host.code })
+    expect(room?.partner).toMatchObject({
+      status: "accepted",
+      related: [{ text: "Earlier" }],
+    })
+    expect(request.mock.calls.map((c) => c[0])).toEqual([
+      "https://api.supermemory.ai/ns/test-series/search",
+      "https://api.supermemory.ai/ns/test-series/document",
+    ])
+    for (let i = 0; i < 3; i++)
+      expect(await t.action(api.study.ask, args)).toBe("Answer [1]")
+    expect(await t.action(api.study.ask, args)).toBeNull()
+    expect(request).toHaveBeenCalledTimes(5)
+  } finally {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  }
+})
+
+test("partner archive requires consent and stops on provider throttling", async () => {
+  vi.stubEnv("SUPERMEMORY_API_KEY", "test")
+  vi.stubEnv("SERMON_NAMESPACE", "test-series")
+  vi.stubEnv("GROQ_API_KEY", "test")
+  const request = vi.fn(async () => new Response("", { status: 429 }))
+  vi.stubGlobal("fetch", request)
+  try {
+    const t = setup()
+    expect((await t.query(api.rooms.settings)).partnerStudy).toBe(true)
+    for (const partnerStudy of [false, true]) {
+      const host = await t.mutation(create, {
+        title: "Service",
+        study: true,
+        partnerStudy,
+      })
+      await t.mutation(publish, {
+        ...host,
+        en: "Test line",
+        fr: "Test",
+        es: "Test",
+      })
+      await t.mutation(end, host)
+      await vi.advanceTimersByTimeAsync(1)
+      await t.finishInProgressScheduledFunctions()
+      const room = await t.query(watch, { code: host.code })
+      expect(room?.partner?.status).toBe(
+        partnerStudy ? "unavailable" : undefined
+      )
+      expect(room?.guide).toHaveLength(1)
+      expect(request).toHaveBeenCalledTimes(partnerStudy ? 1 : 0)
+      expect(
+        await t.action(api.study.ask, {
+          code: host.code,
+          lang: "fr",
+          question: "Test?",
+        })
+      ).toBeNull()
+      expect(request).toHaveBeenCalledTimes(partnerStudy ? 2 : 0)
+    }
+  } finally {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  }
 })

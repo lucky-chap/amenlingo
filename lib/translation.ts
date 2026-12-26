@@ -1,3 +1,4 @@
+import { withTerms } from "./glossary"
 import type { Words } from "./service"
 
 type Translator = {
@@ -62,7 +63,8 @@ export async function packAvailability(): Promise<string[] | null> {
 // A single missing language must never block the other two.
 export async function translate(
   words: Words,
-  translators: Partial<Translators>
+  translators: Partial<Translators>,
+  glossary?: string
 ): Promise<Words> {
   const result = { ...words }
   await Promise.all(
@@ -70,9 +72,11 @@ export async function translate(
       const local = translators[lang]
       if (!local || words[lang]?.trim()) return
       try {
-        const text = await local.translate(words.en, {
-          signal: AbortSignal.timeout(7000),
-        })
+        const text = await withTerms(words.en, lang, glossary, (s) =>
+          local.translate(s, {
+            signal: AbortSignal.timeout(7000),
+          })
+        )
         if (text.trim() && text.length <= 600) result[lang] = text
       } catch {
         // The reader marks this line as English only.

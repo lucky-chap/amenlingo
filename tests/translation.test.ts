@@ -104,3 +104,30 @@ test("unsupported browsers and failed downloads cannot report ready", async () =
     vi.unstubAllGlobals()
   }
 })
+
+test("longest whole glossary term wins, including literal punctuation and repeated terms", async () => {
+  const fr = { translate: vi.fn(async (s: string) => s), destroy: vi.fn() }
+  const glossary = "light|lumière|luz\nlight house|phare|faro\nA+B|plus|más"
+  expect(
+    (
+      await translate(
+        { en: "Light house, LIGHT, lighting, light A+B" },
+        { fr },
+        glossary
+      )
+    ).fr
+  ).toBe("phare, lumière, lighting, lumière plus")
+})
+test("broken term markers fail only the affected language and human text wins", async () => {
+  const glossary = "Peace|Paix|Paz"
+  for (const reply of ["", "missing", "SBTERM1X SBTERM1X", "SBTERM2X"]) {
+    const words = { en: "Peace today", es: "Paz hoy" }
+    expect(
+      await translate(
+        words,
+        { fr: translator(reply), es: translator("other") },
+        glossary
+      )
+    ).toEqual(words)
+  }
+})

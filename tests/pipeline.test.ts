@@ -51,14 +51,7 @@ afterEach(() => {
 
 test("only a live host can mint scoped temporary tokens and the window never renews", async () => {
   const t = setup()
-  vi.stubEnv("HOST_ACCESS_CODE", "private")
-  await expect(t.mutation(api.rooms.create, { title: "A" })).rejects.toThrow(
-    /access code/
-  )
-  const host = await t.mutation(api.rooms.create, {
-    title: "A",
-    accessCode: "private",
-  })
+  const host = await t.mutation(api.rooms.create, { title: "A" })
   await expect(
     t.action(api.speech.token, { ...host, hostKey: "wrong" })
   ).rejects.toThrow(/host/)
@@ -423,7 +416,6 @@ test("LiveKit grants microphone-only publishing to the active host and subscribe
   const verify = new TokenVerifier("test", secret)
   const t = setup()
   expect(await t.query(api.rooms.settings)).toEqual({
-    restricted: false,
     speech: true,
     translation: true,
     livekit: true,
@@ -449,6 +441,14 @@ test("LiveKit grants microphone-only publishing to the active host and subscribe
   expect((await t.query(api.rooms.watch, { code: host.code }))?.liveAudio).toBe(
     streamId
   )
+  const renewed = await t.action(api.speech.token, {
+    ...host,
+    resume: streamId,
+  })
+  expect(renewed.streamId).toBe(streamId)
+  await expect(
+    t.action(api.speech.token, { ...host, resume: "stale" })
+  ).rejects.toThrow(/Inactive/)
   const ticket = await t.action(join, listener)
   expect((await verify.verify(ticket.token)).video).toMatchObject({
     room: streamId,
@@ -698,4 +698,21 @@ test("only the host can repair a missing translation once without repeating the 
     await t.query(api.audio.channel, { code: host.code, lang: "fr" })
   ).toMatchObject([{ status: "ready", sequence: 1 }])
   expect(request).toHaveBeenCalledTimes(2)
+})
+
+test("automatic translation restores private vocabulary in the published guide", async () => {
+  const t = setup()
+  const host = await t.mutation(api.rooms.create, {
+    title: "A",
+    glossary: "Hope | Espérance | Esperanza",
+    study: true,
+  })
+  await t.mutation(api.rooms.publish, { ...host, en: "hope" })
+  vi.advanceTimersByTime(1)
+  await t.finishInProgressScheduledFunctions()
+  await t.mutation(api.rooms.end, host)
+  expect((await t.query(api.rooms.watch, { code: host.code }))?.guide).toEqual([
+    { sequence: 1, en: "hope", fr: "Espérance", es: "Esperanza" },
+  ])
+  expect(request.mock.calls.every(([url]) => !url.includes("groq"))).toBe(true)
 })

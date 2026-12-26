@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values"
 import { originalUploads, type OriginalClip } from "./original-uploads"
 import { bytesPerSecond } from "./pcm"
 import { report } from "./report"
@@ -6,9 +7,18 @@ export type FinalTurn = (text: string, id: string, capturedAt: number) => void
 export type MicAudio = "connecting" | "livekit" | "clips"
 export type TranscriptionStatus =
   "Idle" | "Connecting" | "Live" | "Reconnecting" | "Offline" | "Finishing"
+export type MicStats = {
+  interruptions: number
+  closeCode?: number
+  recoveryMs?: number
+  captionMs?: number
+  droppedMs: number
+  bufferedMs: number
+}
 type Callbacks = {
+  stats?: (stats: MicStats) => void
   status?: (status: TranscriptionStatus) => void
-  token: () => Promise<{
+  token: (resume?: string) => Promise<{
     token: string
     streamId: string
     seconds: number
@@ -37,6 +47,7 @@ export function microphone(callbacks: Callbacks) {
   let stopping = false
   let closed = false
   let retries = 0
+  let offlineAt: number | undefined
   let online = true
   let generation = 0
   let interruptedAt: number | undefined
@@ -55,11 +66,112 @@ export function microphone(callbacks: Callbacks) {
   let warned = false
   let drainTimer: number | undefined
 
+  let sessionId: string | undefined
+  const stats: MicStats = { interruptions: 0, droppedMs: 0, bufferedMs: 0 }
+  const emit = () => callbacks.stats?.({ ...stats })
+  const backlog: ArrayBuffer[] = []
+  function queue(data: ArrayBuffer) {
+    if (backlog.length >= 100) {
+      backlog.shift()
+      stats.droppedMs += 100
+    }
+    backlog.push(data)
+    stats.bufferedMs = backlog.length * 100
+    if (stats.bufferedMs % 1000 === 0 && stats.droppedMs % 1000 === 0) emit()
+  }
+  let sendFrame: (data: ArrayBuffer, quiet: boolean) => void = queue
+
+  // One English publisher and upload sequence for the entire capture.
+  function startAudio(streamId: string, livekit?: boolean) {
+    let chunk = 0
+    let buffer = new Uint8Array(bytesPerSecond)
+    let offset = 0
+    let capturedAt = 0
+    const channel = originalUploads(callbacks.upload, callbacks.audioNotice)
+    uploads = channel
+    callbacks.audioNotice("")
+    flush = () => {
+      if (!offset) return
+      channel.enqueue({
+        streamId,
+        chunk: ++chunk,
+        capturedAt,
+        pcm: buffer.buffer.slice(0, offset),
+      })
+      buffer = new Uint8Array(bytesPerSecond)
+      offset = 0
+    }
+    let relaying = false
+    callbacks.audioState?.(livekit && callbacks.relay ? "connecting" : "clips")
+    if (livekit && callbacks.relay) {
+      const relay = callbacks.relay
+      let attempts = 0
+      function publishTrack() {
+        if (stopping) return
+        let failed = false
+        closeRelay = relay(
+          stream!.getAudioTracks()[0],
+          streamId,
+          () => {
+            if (failed || stopping) return
+            failed = true
+            relaying = false
+            callbacks.audioState?.("clips")
+            callbacks.audioNotice(
+              "LiveKit disconnected. English continues in short clips."
+            )
+            attempts++
+            relayRetry = window.setTimeout(
+              publishTrack,
+              Math.min(30000, 5000 * attempts)
+            )
+          },
+          () => {
+            if (!failed && !stopping) {
+              attempts = 0
+              relaying = true
+              offset = 0
+              callbacks.audioNotice("")
+              callbacks.audioState?.("livekit")
+            }
+          }
+        )
+      }
+      publishTrack()
+    }
+    processor!.port.onmessage = ({ data }: { data: ArrayBuffer }) => {
+      if (stopping) return
+      lastFrame = Date.now()
+      // Detect input level only. Background noise can also trigger this.
+      const samples = new Int16Array(data)
+      let power = 0
+      for (const sample of samples) power += sample * sample
+      const quiet = power <= samples.length * 256 ** 2
+      if (!quiet) {
+        if (lastFrame - lastSignal > 1500) audibleFrames = 0
+        lastSignal = lastFrame
+        audibleFrames++
+      }
+      sendFrame(data, quiet)
+      if (relaying) return
+      if (offset === 0) capturedAt = lastFrame - 100
+      buffer.set(new Uint8Array(data), offset)
+      offset += data.byteLength
+      if (offset === bytesPerSecond) flush()
+    }
+  }
+
   function finish() {
     if (closed) return
     closed = true
     clearTimeout(drainTimer)
     clearTimeout(timer)
+    if (backlog.length) {
+      stats.droppedMs += backlog.length * 100
+      backlog.length = 0
+      stats.bufferedMs = 0
+      emit()
+    }
     uploads?.cancel()
     socket?.close()
     socket = undefined
@@ -123,18 +235,16 @@ export function microphone(callbacks: Callbacks) {
   function recover() {
     if (stopping) return waitForUploads()
     clearTimeout(timer)
-    clearTimeout(relayRetry)
     generation++
     const previous = socket
     socket = undefined
     previous?.close()
-    closeRelay?.()
-    closeRelay = undefined
-    callbacks.audioState?.(undefined)
-    if (processor) processor.port.onmessage = null
-    flush()
-    flush = () => {}
-    interruptedAt ??= Date.now()
+    sendFrame = queue
+    if (interruptedAt === undefined) {
+      interruptedAt = Date.now()
+      stats.interruptions++
+      emit()
+    }
     if (stableSince && Date.now() - stableSince >= 60000) retries = 0
     stableSince = 0
     if (!online) {
@@ -143,18 +253,22 @@ export function microphone(callbacks: Callbacks) {
       return
     }
     callbacks.status?.("Reconnecting")
-    if (++retries > 3)
-      return fail("Speech disconnected. Start the service again or type below.")
+    retries++
     callbacks.error(
       "Reconnecting transcription. Speech during the interruption may be missing."
     )
     callbacks.draft("Reconnecting…")
-    timer = window.setTimeout(connect, 1000 * 2 ** (retries - 1))
+    timer = window.setTimeout(
+      connect,
+      Math.min(15000, 1000 * 2 ** (retries - 1))
+    )
   }
 
   function setConnected(connected: boolean) {
     if (stopping || connected === online) return
     online = connected
+    offlineAt = online ? undefined : Date.now()
+    if (online) lastFrame = Date.now()
     if (!processor) return
     recover()
   }
@@ -162,10 +276,13 @@ export function microphone(callbacks: Callbacks) {
     if (stopping || !online) return
     const attempt = ++generation
     try {
-      uploads?.cancel()
       const start = Date.now()
-      const { token, streamId, seconds, livekit } = await callbacks.token()
+      const { token, streamId, seconds, livekit } =
+        await callbacks.token(sessionId)
       if (stopping || attempt !== generation) return
+      if (sessionId && sessionId !== streamId)
+        return fail("Microphone session changed. Restart the microphone.")
+      sessionId = streamId
       deadline = Math.min(deadline, start + seconds * 1000)
       const params = new URLSearchParams({
         token,
@@ -177,35 +294,20 @@ export function microphone(callbacks: Callbacks) {
       })
       const ws = new WebSocket("wss://streaming.assemblyai.com/v3/ws?" + params)
       socket = ws
-      timer = window.setTimeout(() => ws.close(), 10000)
-      ws.onclose = () => {
-        if (socket === ws) recover()
+      timer = window.setTimeout(recover, 10000)
+      ws.onclose = (event) => {
+        if (socket !== ws) return
+        stats.closeCode = event?.code
+        emit()
+        recover()
       }
       ws.onerror = () => ws.close()
 
-      let chunk = 0
-      let buffer = new Uint8Array(bytesPerSecond)
-      let offset = 0
-      let capturedAt = 0
       let began = 0
       let highestFinal = -1
       let partialOrder = -1
       let partialStart = 0
       let requestedEnd = -1
-      const channel = originalUploads(callbacks.upload, callbacks.audioNotice)
-      uploads = channel
-      callbacks.audioNotice("")
-      flush = () => {
-        if (!offset) return
-        channel.enqueue({
-          streamId,
-          chunk: ++chunk,
-          capturedAt,
-          pcm: buffer.buffer.slice(0, offset),
-        })
-        buffer = new Uint8Array(bytesPerSecond)
-        offset = 0
-      }
       ws.onmessage = ({ data }) => {
         if (socket !== ws) return
         let message
@@ -219,84 +321,48 @@ export function microphone(callbacks: Callbacks) {
           clearTimeout(timer)
           if (retries)
             callbacks.error("Mic reconnected. Check the last caption for gaps.")
+          if (interruptedAt !== undefined)
+            stats.recoveryMs = Date.now() - interruptedAt
+          emit()
           interruptedAt = undefined
           callbacks.status?.("Live")
           began = stableSince = lastSpeech = lastFrame = Date.now()
           callbacks.draft("")
-          let relaying = false
-          callbacks.audioState?.(
-            livekit && callbacks.relay ? "connecting" : "clips"
-          )
-          if (livekit && callbacks.relay) {
-            relaying = true
-            const relay = callbacks.relay
-            let attempts = 0
-            function publishTrack() {
-              if (stopping || socket !== ws) return
-              let failed = false
-              closeRelay = relay(
-                stream!.getAudioTracks()[0],
-                streamId,
-                () => {
-                  if (failed || stopping || socket !== ws) return
-                  failed = true
-                  relaying = false
-                  callbacks.audioState?.("clips")
-                  callbacks.audioNotice(
-                    "LiveKit disconnected. English continues in short clips."
-                  )
-                  if (++attempts <= 3)
-                    relayRetry = window.setTimeout(
-                      publishTrack,
-                      5000 * attempts
-                    )
-                },
-                () => {
-                  if (!failed && !stopping && socket === ws) {
-                    relaying = true
-                    offset = 0
-                    callbacks.audioNotice("")
-                    callbacks.audioState?.("livekit")
-                  }
-                }
-              )
-            }
-            publishTrack()
-          }
-          processor!.port.onmessage = ({ data }: { data: ArrayBuffer }) => {
-            if (stopping || ws.readyState !== WebSocket.OPEN) return
-            if (ws.bufferedAmount > bytesPerSecond * 2) {
-              ws.send(JSON.stringify({ type: "Terminate" }))
-              ws.close()
+          if (!uploads) startAudio(streamId, livekit)
+          began -= backlog.length * 100
+          sendFrame = (data, quiet) => {
+            if (
+              ws.readyState !== WebSocket.OPEN ||
+              ws.bufferedAmount > bytesPerSecond * 2
+            ) {
+              queue(data)
+              recover()
               return
             }
-            lastFrame = Date.now()
-            // Detect input level only. Background noise can also trigger this.
-            const samples = new Int16Array(data)
-            let power = 0
-            for (const sample of samples) power += sample * sample
-            const quiet = power <= samples.length * 256 ** 2
-            if (!quiet) {
-              if (lastFrame - lastSignal > 1500) audibleFrames = 0
-              lastSignal = lastFrame
-              audibleFrames++
-            }
-            ws.send(data)
+            // Send at most two frames per tick while catching up.
+            if (backlog.length) {
+              ws.send(backlog.shift()!)
+              if (backlog.length) {
+                ws.send(backlog.shift()!)
+                queue(data)
+              } else ws.send(data)
+              stats.bufferedMs = backlog.length * 100
+              if (!backlog.length) emit()
+            } else ws.send(data)
             // Ask for a real final at a brief pause in a long phrase. Give
             // continuous speech a little longer, but don't wait for silence
             // indefinitely. Never send the revisable partial to translation.
-            if (partialOrder > highestFinal && partialOrder > requestedEnd) {
+            if (
+              !backlog.length &&
+              partialOrder > highestFinal &&
+              partialOrder > requestedEnd
+            ) {
               const elapsed = lastFrame - partialStart
               if (elapsed >= 5000 || (elapsed >= 3000 && quiet)) {
                 ws.send(JSON.stringify({ type: "ForceEndpoint" }))
                 requestedEnd = partialOrder
               }
             }
-            if (relaying) return
-            if (offset === 0) capturedAt = lastFrame - 100
-            buffer.set(new Uint8Array(data), offset)
-            offset += data.byteLength
-            if (offset === bytesPerSecond) flush()
           }
         } else if (message?.type === "Turn") {
           const order = message.turn_order
@@ -328,11 +394,12 @@ export function microphone(callbacks: Callbacks) {
             highestFinal = order
             callbacks.draft("")
             const first = message.words?.[0]?.start
-            callbacks.final(
-              text,
-              streamId + ":" + order,
-              Number.isFinite(first) ? began + first : lastSpeech
-            )
+            const at = Number.isFinite(first) ? began + first : lastSpeech
+            stats.captionMs = Number.isFinite(first)
+              ? Math.max(0, lastSpeech - at)
+              : undefined
+            emit()
+            callbacks.final(text, streamId + ":" + attempt + ":" + order, at)
           } else if (!stopping) {
             if (partialOrder !== order) {
               partialOrder = order
@@ -344,9 +411,18 @@ export function microphone(callbacks: Callbacks) {
         } else if (message?.type === "Termination" || message?.type === "Error")
           ws.close()
       }
-    } catch {
+    } catch (error) {
       if (stopping || attempt !== generation) return
-      if (retries > 0) return recover()
+      if (
+        error instanceof ConvexError &&
+        error.data !==
+          "Speech connection unavailable. Try again or type a caption." &&
+        error.data !== "Microphone restart limit reached."
+      )
+        return fail(
+          "Speech session unavailable or expired. Check host access and remaining time."
+        )
+      if (retries > 0 || error instanceof ConvexError) return recover()
       fail(
         "Could not start a speech session. Check the connection, provider setup and session limit, or type below."
       )
@@ -389,8 +465,13 @@ export function microphone(callbacks: Callbacks) {
         const now = Date.now()
         if (now >= deadline)
           fail("Speech time is up. Continue with typed captions.")
+        else if (online && uploads && now - lastFrame > 30000)
+          fail("Microphone stalled. Restart when connected.")
         else if (interruptedAt !== undefined) {
-          if (now - interruptedAt >= 60000)
+          if (
+            (!online || !uploads) &&
+            now - (offlineAt ?? interruptedAt) >= 60000
+          )
             fail(
               "Still offline after a minute. Start the service again when connected."
             )

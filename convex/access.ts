@@ -14,7 +14,17 @@ export function liveKitConfigured() {
 }
 
 export const limiter = new RateLimiter(components.rateLimiter, {
+  studies: { kind: "token bucket", rate: 12, period: HOUR, capacity: 3 },
+  questions: { kind: "token bucket", rate: 12, period: HOUR, capacity: 3 },
+  totalQuestions: { kind: "token bucket", rate: 40, period: HOUR, capacity: 5 },
   create: { kind: "token bucket", rate: 60, period: HOUR, capacity: 12 },
+  invites: { kind: "token bucket", rate: 10, period: MINUTE, capacity: 10 },
+  attendance: {
+    kind: "token bucket",
+    rate: 1800,
+    period: MINUTE,
+    capacity: 550,
+  },
   publish: { kind: "token bucket", rate: 90, period: MINUTE, capacity: 10 },
   token: { kind: "token bucket", rate: 4, period: MINUTE, capacity: 4 },
   totalTokens: { kind: "token bucket", rate: 30, period: HOUR, capacity: 8 },

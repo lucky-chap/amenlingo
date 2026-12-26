@@ -1,6 +1,28 @@
 # SermonBridge changelog
 
+## 2026-12-26
+
+- Keep English audio running during speech reconnects. Preserve the active microphone session and buffer up to ten seconds of unsent transcription audio.
+- Add host audio diagnostics, capped LiveKit retries, offline download waiting and adaptive translated audio prefetching.
+
 ## 2026-12-25
+
+- Open finished guides directly for hosts and add Recent sermons & notes on Home. Saved guides support browser-local notes.
+- Preview three verses for chapter-only references and retain full explicit ranges.
+- Removed the shared host code from service creation and connected guides. Each room still has a private host key.
+- Removed interpreter handoff controls from service setup, the host dashboard and the demo.
+- Added host opt-in for shared Supermemory retrieval and indexing, with rate-limited Groq answers grounded in current and earlier excerpts.
+- Added multilingual companion search and optional browser storage for 20 study guides, with dated comparisons to earlier sermons and individual or bulk deletion.
+
+- Added a solo French handoff rehearsal with an English sample pastor, optional local recording and playback, and a return to automatic French.
+
+- Made French interpreter handoff visible on the host dashboard for existing rooms. Hosts can enable it mid-service. Missing provider settings now appear alongside disabled controls.
+
+- Added an opt-in French interpreter rehearsal with one-use invitations, host approval, microphone confirmation and return to AI. Listener playback selects the assigned microphone and skips stale translated clips. Real LiveKit revocation and phone rehearsal are pending.
+
+- Added a service glossary for browser and Groq translations, a local microphone test, approximate listener counts by language and translation and voice readiness timings.
+- Added opt-in study guides with caption excerpts, host-selected teachings, reflection prompts, private tab saves and text download. Guide links expire with the service.
+- Added study guide completion to the demo. Local verification now covers 207 tests and a host with two isolated Chromium listeners.
 
 - Centered the join form and simplified navigation, host panels and language selection in both themes. Shorter caption panels bring Scripture closer to playback controls.
 

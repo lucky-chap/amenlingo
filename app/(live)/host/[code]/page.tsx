@@ -6,6 +6,8 @@ import { QRCodeSVG } from "qrcode.react"
 import { useMutation, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { Notice } from "@/components/header"
+import { Reader } from "@/components/reader"
+import { useConvexConnectionState } from "convex/react"
 import { Publisher } from "@/components/publisher"
 import { serviceError, type Room } from "@/lib/service"
 
@@ -15,6 +17,7 @@ export default function HostPage({
   params: Promise<{ code: string }>
 }) {
   const { code } = use(params)
+  const { isWebSocketConnected } = useConvexConnectionState()
   const room = useQuery(api.rooms.watch, { code })
   if (room === undefined)
     return (
@@ -24,13 +27,8 @@ export default function HostPage({
     )
   if (!room) return <Notice>This service is unavailable or has expired.</Notice>
   if (room.ended)
-    return (
-      <Notice>
-        Service ended. Listeners can still read the last captions until the room
-        expires.
-      </Notice>
-    )
-  return <Host code={code} room={room} />
+    return <Reader code={code} room={room} connected={isWebSocketConnected} />
+  return <Host key={code} code={code} room={room} />
 }
 
 function Host({ code, room }: { code: string; room: Room }) {
@@ -86,6 +84,8 @@ function Host({ code, room }: { code: string; room: Room }) {
       {error && <p role="alert">{error}</p>}
       <div className="host-grid" inert={ending}>
         <Publisher
+          study={!!room.guide}
+          attendance={room.attendance}
           shutdownRef={shutdown}
           code={code}
           hostKey={hostKey}

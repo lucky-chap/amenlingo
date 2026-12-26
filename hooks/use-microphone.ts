@@ -7,14 +7,11 @@ import {
   microphone,
   type FinalTurn,
   type TranscriptionStatus,
+  type MicStats,
   type MicAudio,
 } from "@/lib/live-mic"
 
-export function useMicrophone(
-  code: string,
-  hostKey: string,
-  connected: boolean
-) {
+export function useMicrophone(code: string, hostKey: string) {
   const sent = useRef(0)
   const sender = useRef<((a: Announcement) => void) | null>(null)
   const room = useQuery(api.rooms.watch, { code })
@@ -41,6 +38,7 @@ export function useMicrophone(
   const setLive = useMutation(api.audio.setLive)
   const original = useMutation(api.audio.original)
   const active = useRef<ReturnType<typeof microphone> | null>(null)
+  const [stats, setStats] = useState<MicStats>()
   const [status, setStatus] = useState<TranscriptionStatus>("Idle")
   const [listening, setListening] = useState(false)
   const [draft, setDraft] = useState("")
@@ -51,28 +49,26 @@ export function useMicrophone(
   useEffect(() => () => active.current?.stop(true), [])
   useEffect(() => {
     const offline = () => active.current?.setConnected(false)
-    const online = () => active.current?.setConnected(connected)
+    const online = () => active.current?.setConnected(true)
     window.addEventListener("offline", offline)
     window.addEventListener("online", online)
-    // Allow brief Convex reconnects without tearing down healthy speech.
-    const timer = connected ? undefined : setTimeout(offline, 4000)
-    if (connected) active.current?.setConnected(navigator.onLine !== false)
     return () => {
-      clearTimeout(timer)
       window.removeEventListener("offline", offline)
       window.removeEventListener("online", online)
     }
-  }, [connected])
+  }, [])
 
   function start(final: FinalTurn) {
     if (active.current) return
+    setStats(undefined)
     setError("")
     setAudioNotice("")
     setDraft("Waiting for microphone access…")
     setListening(true)
     const session = microphone({
       status: setStatus,
-      token: () => token({ code, hostKey }),
+      stats: setStats,
+      token: (resume) => token({ code, hostKey, resume }),
       audioNotice: setAudioNotice,
       audioState: setAudioState,
       relay: (track, streamId, failed, ready) =>
@@ -104,7 +100,8 @@ export function useMicrophone(
     start,
     stop: () => active.current?.stop(),
     shutdown: () => active.current?.stop(true),
-    status: !connected && status !== "Offline" ? "Reconnecting" : status,
+    status,
+    stats,
     listening,
     draft,
     error,

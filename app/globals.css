@@ -874,3 +874,122 @@ details label {
   margin: 0 .35rem 0 0;
   vertical-align: middle;
 }
+
+.study-option input {
+  display: inline-block;
+  width: auto;
+  accent-color: var(--accent);
+}
+.study-option span {
+  display: block;
+  font-weight: 400;
+  margin-top: 6px;
+}
+.metrics {
+  padding-block: 12px;
+  border-block: 1px solid var(--line);
+  font-size: 15px;
+}
+.save-caption {
+  margin: 0 auto 12px;
+  display: flex;
+  font-size: 14px;
+}
+.study {
+  margin-bottom: 20px;
+  overflow-wrap: anywhere;
+}
+.study h3 {
+  margin: 24px 0 8px;
+  font-size: 0.9em;
+  color: var(--accent);
+}
+.study p {
+  margin-bottom: 12px;
+}
+.study .actions {
+  flex-wrap: wrap;
+  margin-top: 20px;
+}
+.study a.primary:hover {
+  background: var(--accent);
+}
+
+.interpretation > * + * {
+  margin-top: 12px;
+}
+.interpretation audio {
+  width: 100%;
+}
+.create.interpretation > strong {
+  display: block;
+  color: var(--alert);
+}
+.interpretation > button {
+  width: 100%;
+}
+
+.solo-entry {
+  margin-bottom: 22px;
+}
+.solo {
+  max-width: 660px;
+  display: grid;
+  gap: 18px;
+}
+.solo > a {
+  justify-self: start;
+}
+.solo .card {
+  display: grid;
+  gap: 20px;
+}
+.solo .row span {
+  white-space: nowrap;
+}
+.solo-lines h2 {
+  color: var(--muted);
+  font-size: 14px;
+  letter-spacing: normal;
+  margin-bottom: 6px;
+}
+.solo-lines p {
+  font: 450 clamp(20px, 3vw, 26px)/1.45 var(--serif);
+  color: var(--ink);
+}
+.solo-lines p + h2 {
+  margin-top: 20px;
+}
+.solo .actions {
+  flex-wrap: wrap;
+}
+.solo audio {
+  width: 100%;
+  min-width: 0;
+}
+.solo .card, .solo .card > * {
+  min-width: 0;
+}
+
+.library {
+  max-width: 800px;
+}
+.library h1, .library h2, .library > p, .library form {
+  margin-bottom: 18px;
+}
+.library-row {
+  display: grid;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+}
+.library-row summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.library-row:hover strong, .library-row summary:hover {
+  color: var(--accent);
+}
+.library-row form {
+  margin-top: 16px;
+}

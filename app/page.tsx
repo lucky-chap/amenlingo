@@ -72,6 +72,11 @@ export default function Page() {
             </p>
           )}
         </form>
+        <div>
+          <Link href="/recent" className="text-link">
+            Recent sermons &amp; notes
+          </Link>
+        </div>
         <Link href="/demo" className="sample">
           <CirclePlay size={18} />
           Try a sample sermon
