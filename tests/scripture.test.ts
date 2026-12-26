@@ -1,4 +1,4 @@
-import { editionFor, previewEnd } from "../lib/scripture"
+import { editionFor, previewEnd, sharedPassage } from "../lib/scripture"
 import { expect, test } from "vitest"
 import { passages, label, selectVerses } from "../lib/scripture"
 import { storm } from "../lib/sermons"
@@ -234,4 +234,11 @@ test("preview only chapter mentions, preserving short chapters and explicit rang
   expect(previewEnd(detect("Psalm 117")[0])).toBe(2)
   expect(previewEnd(detect("John 3:1-16")[0])).toBe(16)
   expect(previewEnd(detect("John 3:16")[0])).toBe(16)
+})
+
+test("guide links identify overlapping chapter and verse references", () => {
+  const overlap = sharedPassage(["John 3", "Genesis 2:15-18"])
+  expect(overlap("John 3:16")).toBe("John 3:16")
+  expect(overlap("Genesis 2:17-20")).toBe("Genesis 2:17–18")
+  expect(overlap("Genesis 2:19")).toBeUndefined()
 })

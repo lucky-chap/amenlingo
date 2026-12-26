@@ -147,6 +147,7 @@ function Entry({
 }
 
 export function Scripture({
+  tabbed = false,
   captions,
   earlier,
   through,
@@ -154,6 +155,7 @@ export function Scripture({
   lang,
   size,
 }: {
+  tabbed?: boolean
   earlier?: string[]
   captions: Caption[]
   through: number
@@ -172,6 +174,7 @@ export function Scripture({
     }
     return prefs
   })
+  const [selected, select] = useState("")
   const service = editionFor(lang, settings?.[lang])
   const preference = preferences[lang]
   const chosen =
@@ -191,6 +194,7 @@ export function Scripture({
     }
   }
   if (!refs.length) return null
+  const active = refs.find((p) => p.id === selected) ?? refs[0]
   return (
     <aside className="scripture" style={{ fontSize: 16 + size * 3 }}>
       <h2>
@@ -221,16 +225,38 @@ export function Scripture({
           ))}
         </select>
       </label>
-      {refs.map((p, i) => (
-        <Entry
-          current={i === 0}
-          key={p.id + String(i === 0)}
-          edition={edition}
-          pinned={pin?.id === p.id}
-          passage={p}
-          lang={lang}
-        />
-      ))}
+      {tabbed ? (
+        <>
+          <div className="passage-tabs">
+            {refs.map((p) => (
+              <button
+                key={p.id}
+                aria-pressed={active.id === p.id}
+                onClick={() => select(p.id)}
+              >
+                {label(p, lang)}
+              </button>
+            ))}
+          </div>
+          <PassageText
+            key={active.id + edition}
+            passage={active}
+            lang={lang}
+            edition={edition}
+          />
+        </>
+      ) : (
+        refs.map((p, i) => (
+          <Entry
+            current={i === 0}
+            key={p.id + String(i === 0)}
+            edition={edition}
+            pinned={pin?.id === p.id}
+            passage={p}
+            lang={lang}
+          />
+        ))
+      )}
     </aside>
   )
 }

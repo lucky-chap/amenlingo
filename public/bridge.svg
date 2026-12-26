@@ -1,5 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
-  <circle cx="24" cy="14" r="9" fill="#e8a44e"/>
-  <path d="M2 23Q24 9 46 23V38H39V32A15 11 0 0 0 9 32V38H2Z" fill="#225344"/>
-  <path d="M14 36Q19 33 24 36T34 36M7 42Q15 39 24 42T41 42" stroke="#60856d" stroke-width="3" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <defs>
+    <linearGradient id="rose" x2=".8" y2="1">
+      <stop stop-color="#ffa4aa"/>
+      <stop offset="1" stop-color="#e55872"/>
+    </linearGradient>
+  </defs>
+  <g transform="rotate(6 24 24)">
+    <rect x="3" y="7" width="42" height="38" rx="8" fill="#b3455a"/>
+    <rect x="3" y="4" width="42" height="38" rx="8" fill="url(#rose)"/>
+    <path d="M14 21v3m4-7v11m4-14v18m4-13v7m4-10v13m4-8v3" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+  </g>
 </svg>

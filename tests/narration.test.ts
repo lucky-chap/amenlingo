@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
-import { narrate } from "../lib/narration"
+import { narrate, demoNarration } from "../lib/narration"
 
 const synth = {
   getVoices: () => [],
@@ -97,4 +97,80 @@ test("silent autoplay refusal prompts for a tap without advancing", () => {
   vi.advanceTimersByTime(6000)
   expect(issue).toHaveBeenCalledWith("blocked")
   expect(advance).not.toHaveBeenCalled()
+})
+
+function clip() {
+  const audio = {
+    src: "",
+    ended: false,
+    error: null as MediaError | null,
+    play: vi.fn(async () => {}),
+    pause: vi.fn(),
+    load: vi.fn(),
+    getAttribute: () => audio.src,
+    removeAttribute: () => {
+      audio.src = ""
+    },
+    onended: null as (() => void) | null,
+    onerror: null as (() => void) | null,
+    onplaying: null as (() => void) | null,
+  }
+  const advance = vi.fn()
+  const issue = vi.fn()
+  const player = demoNarration(
+    audio as unknown as HTMLAudioElement,
+    "/test.mp3",
+    "Bonjour",
+    "fr",
+    advance,
+    issue
+  )
+  return { audio, player, advance, issue }
+}
+test("demo waits for recorded audio and resumes the same clip", () => {
+  const { audio, player, advance } = clip()
+  player.play()
+  audio.onplaying?.()
+  vi.advanceTimersByTime(20000)
+  expect(synth.speak).not.toHaveBeenCalled()
+  player.pause()
+  player.play()
+  expect(audio.play).toHaveBeenCalledTimes(2)
+  expect(audio.src).toBe("/test.mp3")
+  audio.ended = true
+  audio.onended?.()
+  audio.onended?.()
+  expect(advance).toHaveBeenCalledOnce()
+})
+test("missing demo MP3 falls back to speech and ignores canceled callbacks", () => {
+  const { audio, player, advance } = clip()
+  player.play()
+  audio.error = {} as MediaError
+  audio.onerror?.()
+  expect(synth.speak).toHaveBeenCalledOnce()
+  player.cancel()
+  synth.speak.mock.calls[0][0].onend?.(event)
+  expect(advance).not.toHaveBeenCalled()
+})
+test("demo autoplay refusal retries the recording on user input", async () => {
+  const { audio, player, issue } = clip()
+  audio.play.mockRejectedValueOnce(
+    new DOMException("blocked", "NotAllowedError")
+  )
+  player.play()
+  await Promise.resolve()
+  expect(issue).toHaveBeenCalledWith("blocked")
+  player.play()
+  expect(audio.play).toHaveBeenCalledTimes(2)
+  expect(synth.speak).not.toHaveBeenCalled()
+})
+test("stalled recording uses speech only if still active", () => {
+  const { player } = clip()
+  player.play()
+  player.pause()
+  vi.advanceTimersByTime(11000)
+  expect(synth.speak).not.toHaveBeenCalled()
+  player.play()
+  vi.advanceTimersByTime(11000)
+  expect(synth.speak).toHaveBeenCalledOnce()
 })

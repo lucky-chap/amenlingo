@@ -6,7 +6,7 @@ import { api } from "@/convex/_generated/api"
 import { Study, SaveCaption } from "./study"
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { Minus, Plus } from "lucide-react"
-import { recentKey, recentRooms } from "@/lib/companion"
+
 import { Player } from "@/lib/player"
 import { Channel } from "./channel"
 import { serviceReferences } from "@/lib/scripture"
@@ -75,25 +75,6 @@ export function Reader({
   const [packet, receive] = useState<Announcement>()
   const [lang, setLang] = useState<Language>("en")
   const [tab] = useState(() => crypto.randomUUID())
-  const date = room.serviceDate
-  const connectedGuide = !!room.partner
-  useEffect(() => {
-    if (!date) return
-    try {
-      const previous = recentRooms(sessionStorage.getItem(recentKey))
-      sessionStorage.setItem(
-        recentKey,
-        JSON.stringify(
-          [
-            { code, title: room.title, date, connected: connectedGuide },
-            ...previous.filter((r) => r.code !== code),
-          ].slice(0, 20)
-        )
-      )
-    } catch {
-      // Storage can be disabled. The room still works via its link.
-    }
-  }, [code, date, room.title, connectedGuide])
   const beat = useMutation(api.rooms.heartbeat)
   useEffect(() => {
     if (!room.attendance || room.ended || !connected) return
@@ -126,13 +107,13 @@ export function Reader({
       firstTurn={firstTurn}
       playingTurn={turn}
       changeLanguage={(key) => {
-        if (player.snapshot().mode === "blocked") player.play()
+        if (!room.ended && player.snapshot().mode === "blocked") player.play()
         if (key === lang) return
         setFirstTurn(
           key === "en" ? 0 : (turn ?? room.captions.at(-1)?.sequence ?? 0)
         )
         setLang(key)
-        if (speech.listening) speech.start(key)
+        if (!room.ended && speech.listening) speech.start(key)
         else speech.stop()
       }}
       audio={<span className="muted">{languages[lang]}</span>}
@@ -232,93 +213,86 @@ export function ReaderView({
           </button>
         ))}
       </div>
-      {ended && live && !room.guide && (
-        <p className="study card">
-          {
-            {
-              en: "No study guide was enabled for this service. Choose a connected guide when hosting to see earlier sermons and Ask AI after the service.",
-              fr: "Aucun guide pour ce culte. Choisissez un guide connecté à la création pour consulter les sermons précédents et interroger l’IA.",
-              es: "No se activó una guía para este servicio. Elige una guía conectada al crear el servicio para ver sermones anteriores y consultar la IA.",
-            }[lang]
-          }
-        </p>
-      )}
       {ended && room.guide && (
         <Study room={room} lang={lang} saved={saved} size={size} share={live} />
       )}
-      <div className="card reading">
-        <div className="row">
-          {audio}
-          <div className="size">
-            <button
-              aria-label={labels.smaller}
-              disabled={size === 0}
-              onClick={() => setSize(size - 1)}
-            >
-              <Minus size={16} />
-            </button>
-            <span aria-hidden="true">Aa</span>
-            <button
-              aria-label={labels.larger}
-              disabled={size === 3}
-              onClick={() => setSize(size + 1)}
-            >
-              <Plus size={16} />
-            </button>
+      {!ended && (
+        <div className="card reading">
+          <div className="row">
+            {audio}
+            <div className="size">
+              <button
+                aria-label={labels.smaller}
+                disabled={size === 0}
+                onClick={() => setSize(size - 1)}
+              >
+                <Minus size={16} />
+              </button>
+              <span aria-hidden="true">Aa</span>
+              <button
+                aria-label={labels.larger}
+                disabled={size === 3}
+                onClick={() => setSize(size + 1)}
+              >
+                <Plus size={16} />
+              </button>
+            </div>
           </div>
-        </div>
-        {channel}
-        {ahead && (
-          <div className="newest-caption" aria-live="polite">
-            <strong>{labels.newest}</strong>
-            <p>{ahead.text}</p>
-          </div>
-        )}
-        <div
-          className="current"
-          aria-live="polite"
-          aria-atomic="true"
-          data-size={size}
-        >
-          {current ? (
-            <p>{current.text}</p>
-          ) : (
-            <p className="muted">{ended ? labels.empty : labels.waiting}</p>
+          {channel}
+          {ahead && (
+            <div className="newest-caption" aria-live="polite">
+              <strong>{labels.newest}</strong>
+              <p>{ahead.text}</p>
+            </div>
           )}
+          <div
+            className="current"
+            aria-live="polite"
+            aria-atomic="true"
+            data-size={size}
+          >
+            {current ? (
+              <p>{current.text}</p>
+            ) : (
+              <p className="muted">{labels.waiting}</p>
+            )}
+          </div>
+          {room.guide && current && (
+            <SaveCaption
+              saved={saved}
+              save={save}
+              lang={lang}
+              line={room.captions.find((c) => c.sequence === current.sequence)!}
+            />
+          )}
+          {controls}
         </div>
-        {room.guide && !ended && current && (
-          <SaveCaption
-            saved={saved}
-            save={save}
+      )}
+      {ended && controls}
+      {!ended &&
+        (room.captions.length > 0 ||
+          room.scripture?.pin ||
+          !!room.earlierReferences?.length ||
+          packet) && (
+          <Scripture
+            settings={room.scripture}
+            captions={room.captions}
+            earlier={
+              live
+                ? [
+                    ...serviceReferences(room, playingTurn),
+                    ...(packet && (!playingTurn || packet.turn <= playingTurn)
+                      ? packet.references
+                      : []),
+                  ]
+                : undefined
+            }
+            through={playingTurn ?? room.captions.at(-1)?.sequence ?? 0}
             lang={lang}
-            line={room.captions.find((c) => c.sequence === current.sequence)!}
+            size={size}
           />
         )}
-        {controls}
-      </div>
-      {(room.captions.length > 0 ||
-        room.scripture?.pin ||
-        !!room.earlierReferences?.length ||
-        packet) && (
-        <Scripture
-          settings={room.scripture}
-          captions={room.captions}
-          earlier={
-            live
-              ? [
-                  ...serviceReferences(room, playingTurn),
-                  ...(packet && (!playingTurn || packet.turn <= playingTurn)
-                    ? packet.references
-                    : []),
-                ]
-              : undefined
-          }
-          through={playingTurn ?? room.captions.at(-1)?.sequence ?? 0}
-          lang={lang}
-          size={size}
-        />
-      )}
-      {history.length > 0 && (
+      {!(ended && room.guide) && history.length > 0 && (
         <div className="history">
           <h2>{labels.earlier}</h2>
           {history

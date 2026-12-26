@@ -329,6 +329,34 @@ export function parsePin(input: string) {
   )
 }
 
+// Index a guide once, then compare each earlier service by chapter and verse span.
+export function sharedPassage(
+  references: string[]
+): (name: string) => string | undefined {
+  const chapters = new Map<string, Passage[]>()
+  for (const name of references) {
+    const p = parsePin(name)
+    if (!p) continue
+    const key = p.book + "." + p.chapter
+    const rows = chapters.get(key) ?? []
+    rows.push(p)
+    chapters.set(key, rows)
+  }
+  return (name: string) => {
+    const other = parsePin(name)
+    if (!other) return
+    for (const p of chapters.get(other.book + "." + other.chapter) ?? []) {
+      const start = Math.max(p.start, other.start),
+        last = Math.min(p.last, other.last)
+      if (start > last) continue
+      if (start === p.start && last === p.last) return label(p, "en")
+      if (start === other.start && last === other.last)
+        return label(other, "en")
+      return label(checked(p.book, p.chapter, start, last)!, "en")
+    }
+  }
+}
+
 export function selectVerses(
   data: {
     abbreviation: string

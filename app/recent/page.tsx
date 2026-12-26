@@ -2,158 +2,86 @@
 
 import Link from "next/link"
 import { useEffect, useState } from "react"
-import { Header } from "@/components/header"
-import {
-  historyKey,
-  readHistory,
-  recentKey,
-  recentRooms,
-  type Guide,
-  type Recent,
-} from "@/lib/companion"
+import { usePaginatedQuery } from "convex/react"
+import { ArrowUpRight, BookOpen } from "lucide-react"
+import { api } from "@/convex/_generated/api"
+import { historyKey, readHistory, type Guide } from "@/lib/companion"
 
-export default function RecentPage() {
-  const [now, setNow] = useState(0)
-  const [rooms, setRooms] = useState<Recent[]>([])
-  const [guides, setGuides] = useState<Guide[]>([])
-  const [status, setStatus] = useState("Loading…")
+export default function Library() {
+  const { results, status, loadMore } = usePaginatedQuery(
+    api.study.library,
+    {},
+    { initialNumItems: 12 }
+  )
+  const [legacy, setLegacy] = useState<Guide[]>([])
   useEffect(() => {
     function refresh() {
-      setNow(Date.now())
       try {
-        setGuides(readHistory(localStorage.getItem(historyKey)))
-        setRooms(recentRooms(sessionStorage.getItem(recentKey)))
-        setStatus("")
+        setLegacy(readHistory(localStorage.getItem(historyKey)))
       } catch {
-        setStatus(
-          "Could not open browser storage. You can still join with a room code."
-        )
+        /* Private browser storage is optional. */
       }
     }
     refresh()
-    window.addEventListener("focus", refresh)
-    const timer = setInterval(refresh, 60000)
-    return () => {
-      window.removeEventListener("focus", refresh)
-      clearInterval(timer)
-    }
+    window.addEventListener("storage", refresh)
+    return () => window.removeEventListener("storage", refresh)
   }, [])
-  function change(date: number, note?: string) {
-    try {
-      const old = readHistory(localStorage.getItem(historyKey))
-      if (!old.some((g) => g.date === date)) throw Error()
-      const next =
-        note === undefined
-          ? old.filter((g) => g.date !== date)
-          : old.map((g) => (g.date === date ? { ...g, note } : g))
-      localStorage.setItem(historyKey, JSON.stringify(next))
-      setGuides(next)
-      setStatus(
-        note === undefined
-          ? "Guide and notes removed."
-          : "Notes saved on this browser."
-      )
-    } catch {
-      setStatus(
-        "Could not update the saved guide. Check browser storage and try again."
-      )
-    }
-  }
   return (
-    <>
-      <Header />
-      <main className="room library">
-        <h1>Recent sermons &amp; notes</h1>
-        <p>
-          Finished guides opened in this tab appear here for up to six hours
-          from the start of the service. Open a connected guide for earlier
-          sermons and Ask AI.
-        </p>
-        <p role="status">{status}</p>
-        <section className="study card">
-          <h2>Recent services</h2>
-          {!rooms.length && (
-            <p>
-              No recent guides in this tab.{" "}
-              <Link className="text-link" href="/">
-                Enter a service code
-              </Link>{" "}
-              to reopen an unexpired room.
-            </p>
-          )}
-          {rooms.map((r) => (
-            <Link
-              className="library-row"
-              key={r.code}
-              href={"/listen/" + r.code}
-            >
-              <strong>{r.title}</strong>
-              <span className="muted">
-                {new Date(r.date).toLocaleString()} ·{" "}
-                {r.connected ? "Connected guide · Supermemory" : "Study guide"}
-              </span>
-            </Link>
-          ))}
-        </section>
-        <section className="study card">
-          <h2>Saved guides</h2>
-          <p>
-            Choose <strong>Remember this guide</strong> after a service to keep
-            excerpts and add notes here. Anyone using this browser profile can
-            read them. AI answers are not saved automatically.
-          </p>
-          {guides.map((g) => (
-            <details key={g.date} className="library-row">
-              <summary>
-                {g.title} · {new Date(g.date).toLocaleString()}
-              </summary>
-              {g.code && g.date + 21600000 > now && (
-                <Link className="text-link" href={"/listen/" + g.code}>
-                  Open connected guide
-                </Link>
-              )}
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  change(
-                    g.date,
-                    String(new FormData(event.currentTarget).get("note") ?? "")
-                  )
-                }}
-              >
-                <label>
-                  My notes
-                  <textarea
-                    name="note"
-                    rows={4}
-                    maxLength={5000}
-                    defaultValue={g.note}
-                    placeholder="Write a reflection or paste an AI answer…"
-                  />
-                </label>
-                <div className="actions">
-                  <button className="primary">Save notes</button>
-                  <button
-                    type="button"
-                    className="text-link"
-                    onClick={() => {
-                      if (confirm("Remove this saved guide and its notes?"))
-                        change(g.date)
-                    }}
-                  >
-                    Forget guide
-                  </button>
-                </div>
-              </form>
+    <section className="library">
+      <p className="eyebrow">
+        <BookOpen size={16} /> Public library
+      </p>
+      <h1>
+        Study the <em>sermons.</em>
+      </h1>
+      <p>
+        Revisit a teaching, read the passages and follow its connections to
+        earlier services.
+      </p>
+      {status === "LoadingFirstPage" ? (
+        <p role="status">Opening the library…</p>
+      ) : results.length === 0 ? (
+        <div className="publication">
+          The first guide will appear when a service ends.
+        </div>
+      ) : null}
+      <div className="guide-grid">
+        {results.map((g) => (
+          <Link key={g.id} href={"/recent/" + g.id}>
+            <div className="cover">
+              <BookOpen size={30} />
+              <span>{g.reference}</span>
+            </div>
+            <small>
+              {new Date(g.date).toLocaleDateString("en", { dateStyle: "long" })}
+            </small>
+            <h2>
+              {g.title}
+              <ArrowUpRight size={20} />
+            </h2>
+          </Link>
+        ))}
+      </div>
+      {status === "CanLoadMore" && (
+        <button className="outline" onClick={() => loadMore(12)}>
+          More sermons
+        </button>
+      )}
+      {status === "LoadingMore" && <p role="status">Loading…</p>}
+      {legacy.length > 0 && (
+        <details>
+          <summary>Older private saves on this browser</summary>
+          {legacy.map((g) => (
+            <details key={g.date}>
+              <summary>{g.title}</summary>
+              <p>{g.note}</p>
               {g.lines.map((c) => (
-                <p key={c.sequence}>
-                  #{c.sequence} {c.en}
-                </p>
+                <p key={c.sequence}>{c.en}</p>
               ))}
             </details>
           ))}
-        </section>
-      </main>
-    </>
+        </details>
+      )}
+    </section>
   )
 }

@@ -6,8 +6,9 @@ import { v } from "convex/values"
 const app = defineApp({
   env: {
     ASSEMBLYAI_API_KEY: v.optional(v.string()),
-    GROQ_API_KEY: v.optional(v.string()),
-    GROQ_MODEL: v.optional(v.string()),
+    CLOUDFLARE_ACCOUNT_ID: v.optional(v.string()),
+    CLOUDFLARE_API_TOKEN: v.optional(v.string()),
+    CLOUDFLARE_AI_MODEL: v.optional(v.string()),
     SUPERMEMORY_API_KEY: v.optional(v.string()),
     SERMON_NAMESPACE: v.optional(v.string()),
     LIVEKIT_URL: v.optional(v.string()),

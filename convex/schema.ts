@@ -24,6 +24,7 @@ export const earlierGuide = v.object({
   text: v.string(),
 })
 export const publicRoom = {
+  guideId: v.optional(v.id("guides")),
   frenchPilot: v.optional(v.boolean()),
   frenchInterpreter: v.optional(v.string()),
   teachings: v.optional(
@@ -69,7 +70,26 @@ export const metadata = {
 }
 
 export default defineSchema({
+  guides: defineTable({
+    title: v.string(),
+    date: v.number(),
+    guide: v.array(v.object({ sequence: v.number(), ...textFields })),
+    teachings: publicRoom.teachings,
+    scripture: publicRoom.scripture,
+    earlierReferences: v.array(v.string()),
+    studyNamespace: v.optional(v.string()),
+    archiveStatus: v.optional(v.string()),
+    related: v.optional(v.array(earlierGuide)),
+    study: v.optional(
+      v.object({
+        en: v.optional(v.array(v.string())),
+        fr: v.optional(v.array(v.string())),
+        es: v.optional(v.array(v.string())),
+      })
+    ),
+  }).index("by_date", ["date"]),
   rooms: defineTable({
+    publishGuide: v.optional(v.boolean()),
     ...publicRoom,
     studyNamespace: v.optional(v.string()),
     related: v.optional(v.array(earlierGuide)),

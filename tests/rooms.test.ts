@@ -30,6 +30,7 @@ test("the join code reveals only public data, even after a caption", async () =>
   await t.mutation(publish, { ...host, ...words })
   expect(await t.query(watch, { code: host.code })).toEqual({
     title: "Welcome",
+    guide: [],
     attendance: true,
     referenceRevision: 0,
     ended: false,
@@ -253,9 +254,9 @@ test("Genesis 2:3 reaches French listeners with either backend and stays dismiss
   expect(serviceReferences(await load())).toEqual([])
 })
 
-test("study sampling is opt-in, bounded, released on end and deleted on expiry", async () => {
+test("study sampling is automatic, bounded and publicly retained beyond room expiry", async () => {
   const t = setup()
-  const host = await t.mutation(create, { title: "A", study: true })
+  const host = await t.mutation(create, { title: "A" })
   const key = { code: host.code }
   for (let i = 1; i <= 70; i++) {
     await t.mutation(publish, { ...host, en: "Line " + i })
@@ -268,8 +269,18 @@ test("study sampling is opt-in, bounded, released on end and deleted on expiry",
   expect(guide?.length).toBeLessThanOrEqual(16)
   expect(guide?.at(0)?.sequence).toBe(1)
   expect(guide?.at(-1)?.sequence).toBe(70)
+  const id = (await t.query(watch, key))!.guideId!
+
   await t.finishAllScheduledFunctions(vi.runAllTimers)
   expect(await t.query(watch, key)).toBeNull()
+  const detail = await t.query(api.study.detail, { id })
+  expect(detail?.guide).toEqual(guide)
+  expect(detail).not.toHaveProperty("hostKey")
+  expect(detail).not.toHaveProperty("studyNamespace")
+  const library = await t.query(api.study.library, {
+    paginationOpts: { numItems: 10, cursor: null },
+  })
+  expect(library.page.map((item) => item.id)).toContain(id)
 })
 test("glossary and counts are host-only and listener tabs move languages and age out", async () => {
   const t = setup()
@@ -335,7 +346,8 @@ test("only the host can curate five teachings and release them after the service
 test("connected study shares earlier excerpts, scopes access and caps questions", async () => {
   vi.stubEnv("SUPERMEMORY_API_KEY", "test")
   vi.stubEnv("SERMON_NAMESPACE", "test-series")
-  vi.stubEnv("GROQ_API_KEY", "test")
+  vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "test-account")
+  vi.stubEnv("CLOUDFLARE_API_TOKEN", "test")
   const request = vi.fn(async (url: string) =>
     Response.json(
       url.endsWith("/search")
@@ -380,30 +392,47 @@ test("connected study shares earlier excerpts, scopes access and caps questions"
       status: "accepted",
       related: [{ text: "Earlier" }],
     })
-    expect(request.mock.calls.map((c) => c[0])).toEqual([
+    expect(
+      request.mock.calls
+        .map((c) => c[0])
+        .filter((url) => url.includes("supermemory"))
+    ).toEqual([
       "https://api.supermemory.ai/ns/test-series/search",
       "https://api.supermemory.ai/ns/test-series/document",
     ])
     for (let i = 0; i < 3; i++)
       expect(await t.action(api.study.ask, args)).toBe("Answer [1]")
     expect(await t.action(api.study.ask, args)).toBeNull()
-    expect(request).toHaveBeenCalledTimes(5)
+    expect(
+      request.mock.calls.filter(([url]) => url.endsWith("/search"))
+    ).toHaveLength(4)
+    const [, init] = request.mock.calls.at(-1) as unknown as [
+      string,
+      RequestInit,
+    ]
+    const messages = JSON.parse(String(init.body)).messages
+    expect(JSON.parse(messages[1].content).sources).toEqual({
+      "[1] Current": "Test line",
+      "[2] Earlier": "Earlier",
+    })
   } finally {
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
   }
 })
 
-test("partner archive requires consent and stops on provider throttling", async () => {
+test("partner archive is automatic even for legacy false flags and handles throttling", async () => {
   vi.stubEnv("SUPERMEMORY_API_KEY", "test")
   vi.stubEnv("SERMON_NAMESPACE", "test-series")
-  vi.stubEnv("GROQ_API_KEY", "test")
+  vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "test-account")
+  vi.stubEnv("CLOUDFLARE_API_TOKEN", "test")
   const request = vi.fn(async () => new Response("", { status: 429 }))
   vi.stubGlobal("fetch", request)
   try {
     const t = setup()
     expect((await t.query(api.rooms.settings)).partnerStudy).toBe(true)
     for (const partnerStudy of [false, true]) {
+      request.mockClear()
       const host = await t.mutation(create, {
         title: "Service",
         study: true,
@@ -419,11 +448,9 @@ test("partner archive requires consent and stops on provider throttling", async 
       await vi.advanceTimersByTimeAsync(1)
       await t.finishInProgressScheduledFunctions()
       const room = await t.query(watch, { code: host.code })
-      expect(room?.partner?.status).toBe(
-        partnerStudy ? "unavailable" : undefined
-      )
+      expect(room?.partner?.status).toBe("unavailable")
       expect(room?.guide).toHaveLength(1)
-      expect(request).toHaveBeenCalledTimes(partnerStudy ? 1 : 0)
+      expect(request).toHaveBeenCalledTimes(4)
       expect(
         await t.action(api.study.ask, {
           code: host.code,
@@ -431,10 +458,229 @@ test("partner archive requires consent and stops on provider throttling", async 
           question: "Test?",
         })
       ).toBeNull()
-      expect(request).toHaveBeenCalledTimes(partnerStudy ? 2 : 0)
+      expect(request).toHaveBeenCalledTimes(6)
     }
   } finally {
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
   }
+})
+
+test("Ask AI resolves scripture follow-ups and scopes automatic archive searches", async () => {
+  vi.stubEnv("SUPERMEMORY_API_KEY", "test")
+  vi.stubEnv("SERMON_NAMESPACE", "test-series")
+  vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "test-account")
+  vi.stubEnv("CLOUDFLARE_API_TOKEN", "test")
+  const searches: string[] = []
+  const request = vi.fn(async (url: string, init: RequestInit) => {
+    if (url.includes("getbible.net")) {
+      const genesis = url.endsWith("/1/2.json")
+      return Response.json({
+        abbreviation: "web",
+        book_nr: genesis ? 1 : 58,
+        chapter: genesis ? 2 : 11,
+        verses: Array.from({ length: genesis ? 25 : 40 }, (_, i) => ({
+          verse: i + 1,
+          text: "Sample " + (i + 1),
+        })),
+      })
+    }
+    const body = JSON.parse(String(init.body))
+    if (url.endsWith("/search")) {
+      searches.push(body.query)
+      return Response.json({
+        results:
+          body.query === "Earlier topic?"
+            ? [
+                {
+                  metadata: { date: 1, title: "Older", source: "sermonbridge" },
+                  chunk: "Topic match",
+                },
+              ]
+            : [],
+      })
+    }
+    if (url.endsWith("/document"))
+      return Response.json({ id: "abc", status: "queued" })
+    return Response.json({
+      choices: [
+        {
+          message: {
+            content: body.messages[1].content.includes("Topic match")
+              ? "Result [2]"
+              : "Missing",
+          },
+        },
+      ],
+    })
+  })
+  vi.stubGlobal("fetch", request)
+  try {
+    const t = setup()
+    const host = await t.mutation(create, {
+      title: "Sample",
+      partnerStudy: true,
+    })
+    await t.mutation(publish, {
+      ...host,
+      en: "Genesis 2:16 and Hebrews 11:4",
+      fr: "Test",
+      es: "Test",
+    })
+    await t.mutation(end, host)
+    await vi.advanceTimersByTimeAsync(1)
+    await t.finishInProgressScheduledFunctions()
+    const args = {
+      code: host.code,
+      lang: "en" as const,
+      question: "what do those scripture say",
+    }
+    const reply = await t.action(api.study.ask, args)
+    expect(reply).toContain("16 Sample 16")
+    expect(reply).toContain("4 Sample 4")
+    const followUp = await t.action(api.study.ask, {
+      ...args,
+      previous: {
+        question: "Which passage?",
+        answer: "Hebrews chapter 11, verse 4.",
+      },
+    })
+    expect(followUp).toContain("4 Sample 4")
+    expect(followUp).not.toContain("Genesis")
+    expect(searches).toHaveLength(3)
+    expect(
+      await t.action(api.study.ask, {
+        ...args,
+        question: "Earlier topic?",
+      })
+    ).toContain("[2] Older")
+    expect(searches.at(-1)).toBe("Earlier topic?")
+  } finally {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  }
+})
+
+test("guides survive automatic expiry and link earlier shared references without private data", async () => {
+  const t = setup()
+  const first = await t.mutation(create, { title: "First", study: false })
+  await t.mutation(publish, { ...first, en: "Read Genesis 2:16." })
+  expect(
+    (
+      await t.query(api.study.library, {
+        paginationOpts: { numItems: 5, cursor: null },
+      })
+    ).page
+  ).toHaveLength(0)
+  await t.mutation(end, first)
+  vi.advanceTimersByTime(1000)
+  const second = await t.mutation(create, { title: "Second" })
+  await t.mutation(publish, { ...second, en: "Consider Genesis 2:16." })
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  const { page } = await t.query(api.study.library, {
+    paginationOpts: { numItems: 5, cursor: null },
+  })
+  expect(page.map((g) => g.title)).toEqual(["Second", "First"])
+  expect(
+    (await t.query(api.study.detail, { id: page[0].id }))?.links
+  ).toMatchObject([
+    {
+      id: page[1].id,
+      title: "First",
+      reason: "Genesis 2:16",
+      shared: ["Genesis 2:16"],
+    },
+  ])
+  expect(await t.query(api.study.detail, { id: "bad" })).toBeNull()
+})
+test("study writing uses the service sample, retains all sections and survives provider errors", async () => {
+  vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "test-account")
+  vi.stubEnv("CLOUDFLARE_API_TOKEN", "test")
+  const parts = [
+    "Core teaching",
+    "Reasoning",
+    "Passage",
+    "Action",
+    "Reflection",
+  ]
+  const request = vi.fn(async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body))
+    return Response.json({
+      choices: [
+        {
+          message: {
+            content: body.messages[0].content.includes("French")
+              ? "invalid"
+              : JSON.stringify(parts),
+          },
+        },
+      ],
+    })
+  })
+  vi.stubGlobal("fetch", request)
+  try {
+    const t = setup()
+    const host = await t.mutation(create, { title: "Test" })
+    await t.mutation(publish, {
+      ...host,
+      en: "Example material",
+      fr: "Test",
+      es: "Test",
+    })
+    await t.mutation(end, host)
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    const { page } = await t.query(api.study.library, {
+      paginationOpts: { numItems: 1, cursor: null },
+    })
+    const result = await t.query(api.study.detail, { id: page[0].id })
+    expect(result?.study).toEqual({ en: parts, es: parts })
+    expect(result?.guide[0].en).toBe("Example material")
+    expect(String(request.mock.calls[0][1].body)).toContain("Example material")
+    expect(
+      await t.action(api.study.ask, {
+        code: page[0].id,
+        lang: "en",
+        question: "Topic?",
+      })
+    ).toBeTruthy()
+  } finally {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  }
+})
+
+test("connections compare the earlier study and practice without copying captions into the preview", async () => {
+  const t = setup()
+  const id = await t.run(async (ctx) => {
+    const shared = {
+      guide: [{ sequence: 1, en: "Faith and trust" }],
+      earlierReferences: ["John 3:16"],
+    }
+    await ctx.db.insert("guides", {
+      ...shared,
+      title: "Older",
+      date: 1,
+      study: {
+        en: ["Teaching", "Reasoning", "Context", "Action", "Questions"],
+        fr: ["Idée", "Argument", "Contexte", "Application", "Questions"],
+      },
+    })
+    return ctx.db.insert("guides", {
+      ...shared,
+      title: "Later",
+      date: 2,
+      earlierReferences: ["John 3"],
+    })
+  })
+  const guide = await t.query(api.study.detail, { id })
+  expect(guide?.links[0]).toMatchObject({
+    title: "Older",
+    shared: ["John 3:16"],
+    theme: "trust",
+    preview: {
+      en: { teaching: "Teaching", practice: "Action" },
+      fr: { teaching: "Idée", practice: "Application" },
+    },
+  })
+  expect(guide?.links[0].preview.es.teaching).toBeUndefined()
 })

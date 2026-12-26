@@ -98,3 +98,82 @@ export function narrate(
 
   return { play, pause, cancel }
 }
+
+// Keep the same media element across captions so a listener's play gesture
+// continues to authorize playback on browsers with per-element autoplay rules.
+export function demoNarration(
+  audio: HTMLAudioElement,
+  src: string,
+  text: string,
+  lang: Language,
+  advance: () => void,
+  issue: (reason: VoiceIssue) => void
+) {
+  let active = true
+  let playing = false
+  let attempt = 0
+  let timer: number | undefined
+  let voice: ReturnType<typeof narrate> | undefined
+  function detach() {
+    clearTimeout(timer)
+    audio.onended = null
+    audio.onerror = null
+    audio.onplaying = null
+    audio.onwaiting = null
+    audio.pause()
+    audio.removeAttribute("src")
+    audio.load()
+  }
+  function fallback() {
+    if (!active || voice || !playing) return
+    voice = narrate(text, lang, advance, issue)
+    detach()
+    voice.play()
+  }
+  function watchdog() {
+    clearTimeout(timer)
+    timer = window.setTimeout(fallback, 10000)
+  }
+  function play() {
+    if (!active) return
+    playing = true
+    if (voice) return voice.play()
+    const token = ++attempt
+    if (!audio.getAttribute("src")) audio.src = src
+    audio.onended = () => {
+      if (!active || !playing || voice || !audio.ended) return
+      playing = false
+      clearTimeout(timer)
+      advance()
+    }
+    audio.onerror = () => {
+      if (audio.error) fallback()
+    }
+    audio.onwaiting = watchdog
+    audio.onplaying = () => clearTimeout(timer)
+    watchdog()
+    audio.play().catch((error) => {
+      if (!active || voice || token !== attempt) return
+      if (error.name === "NotAllowedError") {
+        clearTimeout(timer)
+        playing = false
+        issue("blocked")
+      } else fallback()
+    })
+  }
+  return {
+    play,
+    pause() {
+      playing = false
+      attempt++
+      clearTimeout(timer)
+      if (voice) voice.pause()
+      else audio.pause()
+    },
+    cancel() {
+      active = false
+      if (voice) voice.cancel()
+      else detach()
+    },
+  }
+}

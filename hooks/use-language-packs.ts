@@ -8,7 +8,7 @@ import {
 type Mode =
   "checking" | "download" | "loading" | "ready" | "unsupported" | "failed"
 
-export function useLanguagePacks() {
+export function useLanguagePacks(enabled = true) {
   const translators = useRef<Translators | null>(null)
   const request = useRef<AbortController | null>(null)
   const [mode, setMode] = useState<Mode>("checking")
@@ -32,6 +32,7 @@ export function useLanguagePacks() {
     }
   }
   useEffect(() => {
+    if (!enabled) return
     const controller = new AbortController()
     request.current = controller
     void packAvailability().then((result) => {
@@ -49,13 +50,14 @@ export function useLanguagePacks() {
     })
     return () => {
       controller.abort()
+      setMode("checking")
       request.current?.abort()
       request.current = null
       translators.current?.fr.destroy()
       translators.current?.es.destroy()
       translators.current = null
     }
-  }, [])
+  }, [enabled])
   function download() {
     if (mode === "loading") {
       request.current?.abort()

@@ -36,6 +36,24 @@ function terms(text: string) {
   return result
 }
 
+export function studyThemes(lines: Caption[], lang: Language) {
+  const counts = new Map<string, { word: string; score: number }>()
+  for (const line of lines) {
+    for (const [key, word] of terms(line[lang] ?? line.en)) {
+      const score = (counts.get(key)?.score ?? 0) + 1
+      counts.set(key, { word, score })
+    }
+  }
+  return [...counts.entries()]
+    .filter(
+      ([key, item]) =>
+        item.score > 1 || groups.some((group) => group[0] === key)
+    )
+    .sort((a, b) => b[1].score - a[1].score)
+    .slice(0, 3)
+    .map(([, item]) => item.word)
+}
+
 export function matches(query: string, lines: Caption[], lang: Language) {
   const keys = terms(query)
   return lines

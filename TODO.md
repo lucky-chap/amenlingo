@@ -1,11 +1,31 @@
 # SermonBridge TODO
 
-## Finish these first
+## Fastest path to the finish line
 
-1. **Audio reliability** — Test English, French and Spanish on two phones with a real microphone. Measure delay and listen for gaps.
-2. **Host authentication and archive isolation** — Add sign-in and verify each host can only read and write their own archive.
-3. **Continuous audio and reconnect recovery** — Trace disconnects and verify playback resumes without missing or repeating speech.
-4. **Supermemory and Ask AI** — Run two test services and verify Groq answers use relevant excerpts from both.
+### Sunday, December 27, 2026 · Accra time (GMT)
+
+- **By 6 AM** — Finish steps 1–4 and freeze features. Record any unresolved live test failures.
+- **By noon** — Deploy, verify the live URL and public GitHub repository while signed out, and finish the demo, README and root `hackathon.md`.
+- **By 3 PM** — Submit on [Build Break](https://buildbreak.sh/) and verify confirmation. Week 2 closes Monday, December 28 at 7:59 AM GMT.
+
+### Work in priority order
+
+1. **Stabilize audio** — Investigate reconnects and playback interruptions with a real microphone and two phones. Measure delay and check for gaps or repeats in English, French and Spanish. See the [audio checklist](#continuous-audio-streaming).
+2. **Verify Supermemory** — Run two consecutive services with test content. Confirm the second retrieves excerpts from the first and Ask AI cites the correct sources from both.
+3. **Protect sermon archives** — Add host sign-in and verify that two accounts cannot read or write each other’s archives.
+4. **Run final checks** — Run the automated tests, TypeScript checks, lint and production build. Walk through hosting and listening on mobile.
+5. **Deploy and prepare the submission** — Verify the live URL, publish the [recorded demo](#recorded-demo) and finalize the README and Build Break log.
+
+### Recorded demo
+
+- [ ] Record a 60–90 second walkthrough of a real session. Briefly introduce the language barrier, start a sermon, then show live transcription, translation and Scripture detection on a listener’s phone.
+- [ ] Replace the current `/demo` experience with a prominent video player, a custom thumbnail and a “Try it yourself” button below the video.
+- [ ] Verify playback and the button on the deployed site while signed out on mobile and desktop.
+
+## After the submission priorities
+
+- [ ] **Optional browser language packs during onboarding** — Let hosts download French and Spanish translation packs during setup or skip and download them later.
+- [ ] **Improve the UI** — Review host onboarding, live controls and the listener view for readability and ease of use on phones and desktops.
 
 ## Church feature roadmap
 
@@ -40,18 +60,18 @@ Check off each item when implemented and record verification in [the build log](
 - [ ] **Supermemory first.** Index a public-domain Bible verse by verse with book, chapter, verse and edition metadata. Prototype [semantic search](https://supermemory.ai/docs) on recent finalized English captions. Start with prepared examples and review consent and retention before sending live speech.
 - [ ] **AssemblyAI · high priority.** Test [keyterm prompting](https://www.assemblyai.com/docs/streaming/prompting-and-keyterms) for biblical names, books and spoken citations. Compare recognition with and without prompting.
 - [ ] Keep explicit references on the local parser. Resolve “let’s go back to verse five” against a clear current chapter. Ask the host when context is ambiguous.
-- [ ] Use Groq to check ambiguous matches and paraphrases against retrieved verses. Begin with host review. After live validation, automatically share high-confidence matches, ask the host about uncertain ones and suppress weak matches.
+- [ ] Use Cloudflare Workers AI to check ambiguous matches and paraphrases against retrieved verses. Begin with host review. After live validation, automatically share high-confidence matches, ask the host about uncertain ones and suppress weak matches.
 - [ ] Cache results per room in Convex and publish accepted references to the existing Scripture card. Preserve host pins and listener edition choices.
 - [ ] Measure correct matches, missed verses, false positives and display delay in a live rehearsal. Include unrelated speech, similar verses, split captions and chapter changes.
 - [ ] Consider Mastra only if coordinating search, verification and review becomes complex.
 
-| Rehearsal cue | Expected result |
-| --- | --- |
-| “John chapter three, verse sixteen” | John 3:16 via the local parser |
-| “The Lord is my shepherd, I shall not want” | Psalm 23:1 |
-| “Faith comes by hearing” | Romans 10:17 |
-| “Even when I walk through the darkest valley, I will fear nothing” | Psalm 23:4 |
-| “Let’s go back to verse five” after Psalm 23:4 | Psalm 23:5 |
+| Rehearsal cue                                                      | Expected result                |
+| ------------------------------------------------------------------ | ------------------------------ |
+| “John chapter three, verse sixteen”                                | John 3:16 via the local parser |
+| “The Lord is my shepherd, I shall not want”                        | Psalm 23:1                     |
+| “Faith comes by hearing”                                           | Romans 10:17                   |
+| “Even when I walk through the darkest valley, I will fear nothing” | Psalm 23:4                     |
+| “Let’s go back to verse five” after Psalm 23:4                     | Psalm 23:5                     |
 
 ### Church and service setup
 
@@ -76,3 +96,7 @@ Check off each item when implemented and record verification in [the build log](
 - [x] Keep Convex Cloud for rooms, permissions, captions and channel state. Retain clip playback as a fallback during testing.
 - [ ] Test with a real microphone and two phones for 2–5 minutes. Measure speech-to-caption and speech-to-headphone delay at the start and end. Check reconnects, language switching, missing audio and return to live.
 - [ ] Measure long French and Spanish turns by stage. Check the 1,200-character server translation limit, 12-second translation and 22-second synthesis timeouts and audio download times. Review the 640 ms silence limit and three-to-five-second finalization requests with bilingual listeners for Scripture quotations and negations. Check for gaps at the MP3 handoff on slow connections. Use the local narration timings in README.md.
+
+## Explain in README
+
+- [ ] Why use LiveKit over Convex for realtime

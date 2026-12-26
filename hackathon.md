@@ -11,7 +11,7 @@
 - **Partner stack:** convex, assemblyai, sentry, supermemory
 - **Convex features:** schema, tables, indexes, queries, mutations, actions, file storage, realtime queries, scheduled functions, registered component
 - **Auth:** none
-- **AI models:** assemblyai-stt-3-7-realtime, assemblyai-tts-1-1, llama-3.3-70b-versatile (optional Groq)
+- **AI models:** assemblyai-stt-3-7-realtime, assemblyai-tts-1-1, granite-4.0-h-micro (optional Cloudflare Workers AI)
 - **Started:** 2026-12-23T10:40:50Z
 - **Last updated:** 2026-12-25T10:10:00Z
 
@@ -165,3 +165,60 @@ All 226 tests, both TypeScript checks and lint passed. Live indexing, related re
 Convex speech renewal preserves the current English session. The host shows recovery timing and buffers ten seconds of unsent speech. Listeners wait through brief offline periods and prefetch another translation after a stall.
 All 233 tests, both TypeScript checks, lint and production builds with Turbopack and Webpack passed locally. Simulations covered 5, 10 and 20 seconds offline, a speech outage exceeding a minute, LiveKit continuity, stale session rejection and ordered listener recovery.
 Live provider reconnections, actual audio gaps and two-phone latency remain unverified. The existing 30-minute room speech budget still applies.
+
+### 2026-12-26 - Cloudflare Workers AI
+
+Switched connected guide answers and optional typed translation from Groq to Workers AI with IBM Granite 4.0 H Micro. Live microphone translation still uses browser packs.
+Convex code generation, 236 tests, both TypeScript checks, lint and the production build passed. Mocked requests covered default and overridden models, authorization and missing credentials.
+Set the model in Convex development. A live settings query confirmed server translation remains disabled pending Cloudflare credentials. No live inference or answer quality test yet.
+
+### 2026-12-26 - Live Workers AI checks
+
+Configured Convex development and confirmed server translation is enabled. Direct Cloudflare requests with synthetic text preserved a negation and verse number in French and Spanish. The initial Ask AI prompt incorrectly required an earlier source.
+Numbered the excerpts and clarified that one source suffices. Live synthetic checks then passed for current-only, cross-service and unsupported questions. Synced the change to development. All 236 tests, both TypeScript checks and lint passed locally. End-to-end retrieval across two real services remains unverified.
+
+### 2026-12-26 - Host translation choices
+
+Added Automatic, Cloudflare AI and On-device AI for live and typed captions. Automatic preserves supplied translations and requests only missing languages. The host tab remembers the room choice.
+All 246 tests, both TypeScript checks, lint and production build passed. Simulated provider calls verified single-language fallback. Chromium at 390 px created and ended an empty Convex development room and verified reload, switching and start availability with absent and simulated browser packs.
+Real microphone translation through the new selector and bilingual quality review remain unverified.
+
+### 2026-12-26 - Guest study tabs
+
+Hosts now see an end notice. Guests get separate study, AI, earlier sermon, search and saved views as available. Earlier matches show titles only. Fixed reflection prompts and host selections remain. The guide omits automatic highlights and the live caption feed. Search still returns excerpts on request. This changes presentation only, with room data access unchanged.
+
+All 246 automated tests passed. App TypeScript and lint on the changed components and host page passed. Browser layout and live provider behavior were not retested.
+
+### 2026-12-26 - End-of-service controls
+
+Removed the live reader card from ended services with or without a guide. The demo keeps its restart controls separately. All 246 automated tests, app TypeScript and reader lint passed. No browser or live audio test for this change.
+
+### 2026-12-26 - Chat and guided reading
+
+Ask AI keeps questions and replies together across guide tabs. Each request remains independent. The localized study starts with a host selection or recall exercise and expands into a full-page dialog for longer material.
+
+All 246 automated tests, app TypeScript and lint on both components passed. An isolated Chromium check at 390 and 1200 px verified full-height reading, closing, two simulated replies, tab switching and page width. Live AI replies were not retested.
+
+### 2026-12-26 - Scripture follow-ups and archive search
+
+Ask AI now uses the previous exchange to resolve references and offers opt-in question searches against earlier sermons in the congregation namespace. Direct readings use validated GetBible text. Other questions can use retrieved passages as evidence.
+
+All 247 tests passed, including simulated follow-up, verse selection and opt-in retrieval checks. Both TypeScript checks and lint on the changed files passed. Two public World English Bible chapters fetched live passed local verse validation. The full Convex, Supermemory and Workers AI flow remains unverified live.
+
+### 2026-12-26 - Public library and cross-referenced studies
+
+New services publish public Convex guides on end or expiry. The library keeps stable guide links after room cleanup. Removed guide switches and browser save, forget and clear controls. Legacy personal saves and notes stay local. Configured Supermemory search now runs on each question. Workers AI can write a five-part study in each supported language from sampled teaching, host selections and references. Local prompts remain available if generation fails. Connections show earlier guides by overlapping passages, shared topics and archive results. Scripture has individual passage buttons and short chapter previews.
+
+All 251 tests, both TypeScript checks, lint and production build passed after fixing route type and passage matcher inference errors. Tests simulated providers and room expiry. Isolated Chromium checks with fixture data at 390 and 1200 px covered the redesigned home, library and reader, dialog controls, connections, three-verse chapter preview and simulated chat. Adjusted narrow-screen tabs after visual review. No live deployment or end-to-end provider verification. Public publishing remains open to any host. Generated study quality and live costs need review.
+
+### 2026-12-26 - Navigation and sermon comparisons
+
+Added fixed navigation, motion preferences, equal space for joining and hosting and a walkthrough of live listening and study. Connections now prioritize shared Scripture and show matching themes, earlier study teaching and practical application alongside the current guide. Existing Supermemory results can link to local public guides. No external crawling was added.
+
+All 252 tests, both TypeScript checks, lint and production build passed. Isolated Chromium checks at 320, 390, 768 and 1200 px verified fixed positioning, landing actions, comparison panels and the reading flow with simulated service data. Live Supermemory retrieval and the quality of generated comparisons remain unverified.
+
+### 2026-12-26 - Demo narration and waveform logo
+
+The header and hero now share the waveform tile. Updated the favicon to match. Generated 105 AssemblyAI MP3s from the two public sample scripts in three languages. The demo plays static clips and falls back to browser speech on playback failures. Regeneration checks the script manifest and skips unchanged files.
+
+All 256 tests, both TypeScript checks, lint and production build passed. Automated tests simulated audio failures and autoplay restrictions. FFmpeg decoded all 105 live-generated clips and the manifest check passed. Chromium on the local production server with browser speech disabled verified the logo, both demos, the three languages, pause, resume, automatic advancement and skipping. Full pronunciation review and physical phone testing remain outstanding.

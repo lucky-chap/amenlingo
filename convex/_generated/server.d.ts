@@ -31,8 +31,9 @@ type Env = {
   readonly CONVEX_CLOUD_URL: string;
   readonly CONVEX_SITE_URL: string;
   readonly ASSEMBLYAI_API_KEY: string | undefined;
-  readonly GROQ_API_KEY: string | undefined;
-  readonly GROQ_MODEL: string | undefined;
+  readonly CLOUDFLARE_ACCOUNT_ID: string | undefined;
+  readonly CLOUDFLARE_AI_MODEL: string | undefined;
+  readonly CLOUDFLARE_API_TOKEN: string | undefined;
   readonly LIVEKIT_API_KEY: string | undefined;
   readonly LIVEKIT_API_SECRET: string | undefined;
   readonly LIVEKIT_URL: string | undefined;

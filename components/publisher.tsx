@@ -17,14 +17,19 @@ import {
 } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { MicCheck } from "./mic-check"
-import { HostSettings } from "@/components/host-settings"
+import { HostSettings, TranslationSettings } from "@/components/host-settings"
 import { ScriptureSettings } from "./scripture-settings"
 import { useLanguagePacks } from "@/hooks/use-language-packs"
 import { useMicrophone } from "@/hooks/use-microphone"
 import { report } from "@/lib/report"
 import { storm } from "@/lib/sermons"
 import { serviceError, type Caption, type Words } from "@/lib/service"
-import { loadTranslators, translate } from "@/lib/translation"
+import {
+  loadTranslators,
+  translate,
+  translationEngine,
+  translationRoute,
+} from "@/lib/translation"
 
 export function Publisher({
   study,
@@ -76,8 +81,17 @@ export function Publisher({
   const settings = useQuery(api.rooms.settings)
   const mic = useMicrophone(code, hostKey)
   useImperativeHandle(shutdownRef, () => mic.shutdown, [mic.shutdown])
-  const { mode, missing, translators, download } = useLanguagePacks()
-  const [serverTyped, setServerTyped] = useState(false)
+  const [engine, setEngine] = useState(() =>
+    translationEngine(sessionStorage.getItem("translation-" + code))
+  )
+  const { mode, missing, translators, download } = useLanguagePacks(
+    engine !== "cloud"
+  )
+  const route = translationRoute(
+    engine,
+    mode === "ready",
+    !!settings?.translation
+  )
   const [pending, setPending] = useState(0)
   const [error, setError] = useState("")
   const [words, setWords] = useState<Words>({ en: "" })
@@ -101,7 +115,7 @@ export function Publisher({
     setPending((count) => count + 1)
     // Start local translation immediately. Only publication needs to wait for
     // earlier turns, including any still awaiting a Convex acknowledgement.
-    const browser = translators.current
+    const browser = engine === "cloud" ? null : translators.current
     const started = performance.now()
     const translation = translate(input, browser ?? {}, glossary).then(
       (text) => {
@@ -114,7 +128,7 @@ export function Publisher({
       .then(async () => {
         if (backlog.current < 10) setError("")
         const text = await translation
-        if (browser && (!text.fr || !text.es)) {
+        if (browser && !route.cloud && (!text.fr || !text.es)) {
           setError(
             "Some translations failed. Check the last caption and retry the missing language."
           )
@@ -124,7 +138,8 @@ export function Publisher({
           hostKey,
           turnId,
           capturedAt,
-          browserTranslated: !(typed && serverTyped && !browser),
+          browserTranslated:
+            !route.cloud || !!(text.fr?.trim() && text.es?.trim()),
           ...text,
         })
         if (typed) {
@@ -169,32 +184,48 @@ export function Publisher({
             )}
           </div>
         )}
+        <TranslationSettings
+          engine={engine}
+          configured={!!settings?.translation}
+          disabled={mic.listening || pending > 0}
+          change={(value) => {
+            sessionStorage.setItem("translation-" + code, value)
+            setEngine(value)
+            recordTime(undefined)
+          }}
+        />
         {!mic.listening && <MicCheck />}
         <ScriptureSettings code={code} hostKey={hostKey} />
         <p className="hint" role="status">
-          {mode === "checking"
-            ? "Checking English to French and Spanish translation…"
-            : mode === "unsupported"
-              ? "Browser translation is unavailable. Use a supported desktop browser to start, or send typed captions below."
-              : mode === "loading"
-                ? "Preparing French and Spanish packs. Wait for both to finish before starting."
-                : mode === "download"
-                  ? `Download ${missing.length === 1 ? "the " + missing[0] + " pack" : "the French and Spanish packs"} before starting. Translation runs on this device.`
-                  : mode === "failed"
-                    ? "Could not prepare both language packs. Check your connection and available storage, then retry."
-                    : "Browser translation ready · English → French and Spanish"}
+          {route.cloud && !route.local
+            ? "Cloudflare AI ready · English → French and Spanish"
+            : engine === "cloud"
+              ? "Cloudflare AI is unavailable. Choose another engine."
+              : mode === "checking"
+                ? "Checking English to French and Spanish translation…"
+                : mode === "unsupported"
+                  ? "Browser translation is unavailable. Choose another engine or send typed captions below."
+                  : mode === "loading"
+                    ? "Preparing French and Spanish packs. Wait for both to finish before starting."
+                    : mode === "download"
+                      ? `Download ${missing.length === 1 ? "the " + missing[0] + " pack" : "the French and Spanish packs"} before starting. Translation runs on this device.`
+                      : mode === "failed"
+                        ? "Could not prepare both language packs. Check your connection and available storage, then retry."
+                        : "Browser translation ready · English → French and Spanish"}
         </p>
         <div className="actions">
-          {["download", "failed", "loading"].includes(mode) && (
-            <button className="outline" onClick={download}>
-              <Languages size={18} />
-              {mode === "loading"
-                ? "Cancel download"
-                : mode === "failed"
-                  ? "Retry language packs"
-                  : "Download language packs"}
-            </button>
-          )}
+          {engine !== "cloud" &&
+            !mic.listening &&
+            ["download", "failed", "loading"].includes(mode) && (
+              <button className="outline" onClick={download}>
+                <Languages size={18} />
+                {mode === "loading"
+                  ? "Cancel download"
+                  : mode === "failed"
+                    ? "Retry language packs"
+                    : "Download language packs"}
+              </button>
+            )}
           <button
             className={mic.listening ? "danger" : "primary"}
             disabled={
@@ -202,7 +233,7 @@ export function Publisher({
               (!isWebSocketConnected ||
                 loadingTerms ||
                 !settings?.speech ||
-                mode !== "ready" ||
+                !route.ready ||
                 pending > 0)
             }
             onClick={() =>
@@ -345,16 +376,6 @@ export function Publisher({
             maxLength={600}
             required
           />
-          {settings?.translation && mode !== "ready" && (
-            <label>
-              <input
-                type="checkbox"
-                checked={serverTyped}
-                onChange={(e) => setServerTyped(e.target.checked)}
-              />{" "}
-              Use Groq for missing translations of typed captions
-            </label>
-          )}
           <details>
             <summary>
               {words.fr || words.es
@@ -473,10 +494,12 @@ function VoiceStatus({
   if (!status) return null
   if (status === "failed" && !line[lang]) {
     const message = {
-      limit: "Groq request limit reached.",
-      access: "Groq denied access. Check the Convex API key.",
-      model: "Groq model unavailable. Check GROQ_MODEL.",
-      busy: "Groq is temporarily unavailable.",
+      limit: "Cloudflare Workers AI request limit reached.",
+      access:
+        "Cloudflare Workers AI denied access. Check the Cloudflare account and token in Convex.",
+      model:
+        "Cloudflare Workers AI model unavailable. Check CLOUDFLARE_AI_MODEL.",
+      busy: "Cloudflare Workers AI is temporarily unavailable.",
       other: "No usable translation returned.",
     }[clip.translationFailure ?? "other"]
     return (

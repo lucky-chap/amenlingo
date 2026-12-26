@@ -3,8 +3,19 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
-import { ArrowRight, CirclePlay, Hash } from "lucide-react"
-import { Header } from "@/components/header"
+import {
+  ArrowRight,
+  CirclePlay,
+  Hash,
+  BookOpen,
+  Languages,
+  Radio,
+  Headphones,
+  MessagesSquare,
+  ScanLine,
+  BookMarked,
+} from "lucide-react"
+import { AudioLogo, Header } from "@/components/header"
 
 export default function Page() {
   const router = useRouter()
@@ -12,74 +23,122 @@ export default function Page() {
   const [error, setError] = useState(false)
   return (
     <div className="home">
-      <svg
-        className="waves"
-        viewBox="0 0 1440 240"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-        fill="none"
-        stroke="currentColor"
-      >
-        {Array.from({ length: 28 }, (_, i) => (
-          <path
-            key={i}
-            vectorEffect="non-scaling-stroke"
-            strokeWidth="0.8"
-            d={`M0 ${30 + i * 7} C380 ${20 + i * 12} 450 ${350 - i * 8} 850 ${170 + i * 3} S1240 ${-35 + i * 11} 1440 ${80 + i * 5}`}
-          />
-        ))}
-      </svg>
-      <Header home />
+      <Header />
       <main className="welcome">
+        <p className="eyebrow">
+          <Languages size={16} /> English · Français · Español
+        </p>
         <h1>
-          Follow the sermon
+          Follow the <AudioLogo /> sermon
           <br />
-          <em>in your language.</em>
+          in <em>your language.</em>
         </h1>
         <p>
-          Read live captions or listen along in English, French, or Spanish.
+          SermonBridge turns an English sermon into live captions and audio in
+          three languages. After the service, anyone can explore the teaching in
+          a public study guide.
         </p>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault()
-            if (!/^[A-HJ-NP-Z2-9]{6}$/.test(code)) return setError(true)
-            router.push("/listen/" + code)
-          }}
-        >
-          <div className="join">
-            <Hash aria-hidden="true" size={22} />
-            <input
-              value={code}
-              onChange={(e) => {
-                setError(false)
-                setCode(e.target.value.toUpperCase().replace(/[\s-]/g, ""))
-              }}
-              aria-label="Service code"
-              placeholder="Enter service code"
-              autoCapitalize="characters"
-              autoComplete="off"
-              spellCheck="false"
-              aria-invalid={error}
-              aria-describedby={error ? "code-error" : undefined}
-            />
-            <button className="primary">
-              Join <ArrowRight size={19} />
-            </button>
-          </div>
-          {error && (
-            <p id="code-error" role="alert">
-              Enter the six letters and numbers shared by your host.
+        <div className="entry-grid" id="join">
+          <form
+            className="entry"
+            onSubmit={(event) => {
+              event.preventDefault()
+              if (!/^[A-HJ-NP-Z2-9]{6}$/.test(code)) return setError(true)
+              router.push("/listen/" + code)
+            }}
+          >
+            <h2>
+              <Headphones /> Join a service
+            </h2>
+            <p>
+              Enter the six-character code from your host, then choose how to
+              follow along.
             </p>
-          )}
-        </form>
-        <div>
-          <Link href="/recent" className="text-link">
-            Recent sermons &amp; notes
-          </Link>
+            <div className="join">
+              <Hash aria-hidden="true" size={22} />
+              <input
+                value={code}
+                onChange={(e) => {
+                  setError(false)
+                  setCode(e.target.value.toUpperCase().replace(/[\s-]/g, ""))
+                }}
+                aria-label="Service code"
+                placeholder="Enter service code"
+                autoCapitalize="characters"
+                autoComplete="off"
+                spellCheck="false"
+                aria-invalid={error}
+                aria-describedby={error ? "code-error" : undefined}
+              />
+              <button className="primary">
+                Join <ArrowRight size={19} />
+              </button>
+            </div>
+            {error && (
+              <p id="code-error" role="alert">
+                Enter the six letters and numbers shared by your host.
+              </p>
+            )}
+          </form>
+
+          <section className="entry">
+            <h2>
+              <Radio /> Host a service
+            </h2>
+            <p>
+              Start a room, share its code or QR link, then speak into your
+              microphone or type.
+            </p>
+            <Link href="/host" className="button primary">
+              Host a service <ArrowRight size={19} />
+            </Link>
+          </section>
         </div>
         <Link href="/demo" className="sample">
           <CirclePlay size={18} />
           Try a sample sermon
+        </Link>
+        <section className="walkthrough" aria-labelledby="walk-title">
+          <h2 id="walk-title">
+            From Sunday’s message to <em>midweek study.</em>
+          </h2>
+          <div>
+            <article>
+              <MessagesSquare />
+              <h3>Listen in your language</h3>
+              <p>
+                Choose English, French or Spanish. Switch between audio and
+                captions on your phone as the speaker teaches.
+              </p>
+            </article>
+            <article>
+              <ScanLine />
+              <h3>Follow the Scripture</h3>
+              <p>
+                Open passages as they’re mentioned and pick a Bible edition.
+                Chapter references start with a short preview.
+              </p>
+            </article>
+            <article>
+              <BookMarked />
+              <h3>Return to the teaching</h3>
+              <p>
+                Explore the main ideas, compare related sermons and choose one
+                practical step. Keep personal notes in your browser.
+              </p>
+            </article>
+          </div>
+        </section>
+        <Link href="/recent" className="library-banner">
+          <span className="keycap">
+            <BookOpen />
+          </span>
+          <span>
+            <strong>Explore the public library</strong>
+            <small>Study guides · Scripture · Sermon connections</small>
+          </span>
+
+          <ArrowRight />
         </Link>
       </main>
     </div>

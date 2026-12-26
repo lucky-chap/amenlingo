@@ -85,3 +85,19 @@ export async function translate(
   )
   return result
 }
+
+export type TranslationEngine = "auto" | "cloud" | "device"
+
+export function translationEngine(value: string | null): TranslationEngine {
+  return value === "cloud" || value === "device" ? value : "auto"
+}
+
+export function translationRoute(
+  engine: TranslationEngine,
+  packsReady: boolean,
+  configured: boolean
+) {
+  const local = engine !== "cloud" && packsReady
+  const cloud = engine !== "device" && configured
+  return { local, cloud, ready: local || cloud }
+}

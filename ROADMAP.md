@@ -1,12 +1,10 @@
 # SermonBridge roadmap
 
-## Next priority
+## Submission priorities
 
-- [ ] Stabilize continuous audio. Diagnose reconnects and test LiveKit recovery with a real microphone and two phones. Measure caption and headphone delay throughout a service. See the [verification checklist](TODO.md#next-priority--continuous-audio-streaming).
+Follow the [five-step checklist](TODO.md#fastest-path-to-the-finish-line) in order. Start with [live audio and reconnect testing](TODO.md#continuous-audio-streaming).
 
 ## Feature backlog
-
-- [ ] Add host sign-in and scope Supermemory searches and writes to the signed-in account.
 
 - [ ] Reuse church settings across services, including branding, a permanent QR code, a stable join link and saved glossary terms.
 - [ ] Prepare sermon titles, preacher names, outlines and biblical vocabulary before going live.

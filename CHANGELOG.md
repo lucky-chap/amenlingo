@@ -2,6 +2,27 @@
 
 ## 2026-12-26
 
+- Use the hero waveform tile as the header logo and favicon. Play bundled multilingual MP3 narration for both sample sermons with browser speech as fallback.
+
+- Give hosting and joining equal space on the home page, add fixed navigation and reduced-motion support, and compare linked teachings and applications side by side.
+
+- Publish new guides automatically in a public Convex library that outlives rooms. Remove guide opt-ins and browser save, forget and clear controls. Preserve private browser notes.
+- Add multilingual sermon-based studies, Scripture tabs, linked passages and themes, and automatic Supermemory question searches. Refresh the home, library and guide layouts.
+
+- Resolve scripture follow-ups with validated GetBible text, include the previous exchange and offer opt-in Supermemory searches for each question.
+
+- Add a temporary Ask AI chat thread and a guided study preview with a full-page reader for longer studies.
+
+- Hide the live reading and playback card when a service ends.
+
+- Show the finished guide only in the guest view, split study tools into tabs and list earlier sermons by title. Remove automatic highlights and the caption feed from the guide.
+
+- Add Automatic, Cloudflare AI and On-device AI for live and typed captions. Automatic uses Workers AI for missing translations when configured.
+
+- Number Ask AI sources to match the guide and allow a current-service answer without earlier matches.
+
+- Replace Groq with Cloudflare Workers AI for connected guide answers and optional typed caption translation. Both use IBM Granite 4.0 H Micro by default.
+
 - Keep English audio running during speech reconnects. Preserve the active microphone session and buffer up to ten seconds of unsent transcription audio.
 - Add host audio diagnostics, capped LiveKit retries, offline download waiting and adaptive translated audio prefetching.
 

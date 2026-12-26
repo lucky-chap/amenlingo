@@ -1,14 +1,8 @@
 import { useAction } from "convex/react"
 import { api } from "@/convex/_generated/api"
-import { useState } from "react"
-import {
-  connections,
-  historyKey as key,
-  matches,
-  readHistory,
-  remember,
-  type Guide,
-} from "@/lib/companion"
+import { ArrowUp } from "lucide-react"
+import { useState, useRef, useEffect } from "react"
+import { matches } from "@/lib/companion"
 import type { Language, Room } from "@/lib/service"
 
 const labels = {
@@ -17,78 +11,31 @@ const labels = {
     "Ask about a topic or phrase",
     "Matching excerpts from this guide",
     "No matching excerpt. Try another keyword.",
-    "Sermon memory",
-    "Keep up to 20 guides in this browser beyond room expiry. Anyone using this profile can read them.",
-    "Remember this guide",
-    "Open saved guides",
-    "Earlier connections",
-    "This sermon",
-    "Forget",
-    "Close",
-    "Browser storage unavailable or invalid.",
-    "No earlier matches yet.",
-    "Saved guides",
-    "Clear all guides",
   ],
   fr: [
     "Assistant du message",
     "Rechercher un thème ou une phrase",
     "Extraits correspondants du guide",
     "Aucun extrait. Essayez un autre mot.",
-    "Mémoire des messages",
-    "Gardez jusqu’à 20 guides dans ce navigateur après expiration. Toute personne utilisant ce profil peut les lire.",
-    "Mémoriser ce guide",
-    "Ouvrir les guides",
-    "Liens avec les messages précédents",
-    "Ce message",
-    "Oublier",
-    "Fermer",
-    "Stockage indisponible ou invalide.",
-    "Aucun lien trouvé.",
-    "Guides enregistrés",
-    "Tout effacer",
   ],
   es: [
     "Asistente del sermón",
     "Busca un tema o una frase",
     "Fragmentos de esta guía",
     "Sin resultados. Prueba otra palabra.",
-    "Memoria de sermones",
-    "Guarda hasta 20 guías en este navegador tras el cierre. Cualquiera que use este perfil puede leerlas.",
-    "Guardar esta guía",
-    "Abrir guías guardadas",
-    "Conexiones anteriores",
-    "Este mensaje",
-    "Olvidar",
-    "Cerrar",
-    "Almacenamiento no disponible o inválido.",
-    "Sin conexiones anteriores.",
-    "Guías guardadas",
-    "Borrar todas",
   ],
 }
-export function Companion({ room, lang }: { room: Room; lang: Language }) {
-  const [
-    title,
-    ask,
-    results,
-    empty,
-    memory,
-    note,
-    save,
-    open,
-    related,
-    today,
-    forget,
-    close,
-    error,
-    none,
-    list,
-    clear,
-  ] = labels[lang]
+export function Companion({
+  room,
+  lang,
+  tab,
+}: {
+  room: Room
+  lang: Language
+  tab: number
+}) {
+  const [title, ask, results, empty] = labels[lang]
   const [query, setQuery] = useState("")
-  const [history, setHistory] = useState<Guide[] | null>(null)
-  const [failed, fail] = useState(false)
   const lines = [
     ...new Map(
       [...(room.teachings ?? []), ...(room.guide ?? [])].map((c) => [
@@ -97,58 +44,32 @@ export function Companion({ room, lang }: { room: Room; lang: Language }) {
       ])
     ).values(),
   ]
-  const current = {
-    code: room.partner?.code,
-    title: room.title,
-    date: room.serviceDate ?? 0,
-    lines,
-  }
   const found = matches(query, lines, lang).slice(0, 3)
-  function update(action?: (old: Guide[]) => Guide[]) {
-    try {
-      const old = readHistory(localStorage.getItem(key))
-      const next = action ? action(old) : old
-      if (action) localStorage.setItem(key, JSON.stringify(next))
-      setHistory(next)
-      fail(false)
-    } catch {
-      fail(true)
-    }
-  }
-  const links = history ? connections(current, history, lang) : []
   return (
     <div>
-      <h3>{title}</h3>
-      <label>
-        {ask}
-        <input
-          type="search"
-          maxLength={160}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-      </label>
-      {!room.partner && room.serviceDate !== undefined && (
-        <p className="muted">
-          {
-            {
-              en: "This service used a standard guide. For Earlier sermons · Supermemory and Ask AI, choose Create a connected study guide when hosting.",
-              fr: "Guide standard. Pour accéder aux sermons précédents et à l’IA, choisissez un guide connecté à la création du culte.",
-              es: "Guía estándar. Para ver sermones anteriores y consultar la IA, elige una guía conectada al crear el servicio.",
-            }[lang]
-          }
-        </p>
-      )}
+      <div hidden={tab !== 3}>
+        {tab === 3 && <h3>{title}</h3>}
+        <label>
+          {ask}
+          <input
+            type="search"
+            maxLength={160}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+      </div>
       {room.partner && (
         <Partner
           key={room.partner.code}
           partner={room.partner}
+          roomLinks={!!room.guideId}
           lang={lang}
-          query={query}
-          source={lines.map((c) => c.en)}
+          tab={tab}
+          title={room.title}
         />
       )}
-      {query.trim() && (
+      {tab === 3 && query.trim() && (
         <div aria-live="polite">
           <p className="muted">{found.length ? results : empty}</p>
           {found.map((f) => (
@@ -162,129 +83,73 @@ export function Companion({ room, lang }: { room: Room; lang: Language }) {
           ))}
         </div>
       )}
-      {room.serviceDate !== undefined && (
-        <>
-          <h3>{memory}</h3>
-          <p className="muted">{note}</p>
-          <div className="actions">
-            {!!lines.length &&
-              !history?.some((g) => g.date === current.date) && (
-                <button
-                  className="outline"
-                  onClick={() =>
-                    update((old) =>
-                      remember(old, {
-                        ...current,
-                        note: old.find((g) => g.date === current.date)?.note,
-                      })
-                    )
-                  }
-                >
-                  {save}
-                </button>
-              )}
-            <button
-              className="text-link"
-              onClick={() => (history ? setHistory(null) : update())}
-            >
-              {history ? close : open}
-            </button>
-          </div>
-          <a href="/recent" className="text-link">
-            {
-              {
-                en: "Recent sermons & notes",
-                fr: "Sermons récents et notes",
-                es: "Sermones recientes y notas",
-              }[lang]
-            }
-          </a>
-          {failed && <p role="alert">{error}</p>}
-          {history && (
-            <>
-              <h3>{related}</h3>
-              {!links.length && <p>{none}</p>}
-              {links.map((l) => (
-                <div key={l.date}>
-                  <strong>
-                    {l.title} ·{" "}
-                    {new Date(l.date).toLocaleDateString(lang, {
-                      dateStyle: "medium",
-                    })}
-                  </strong>
-                  <p lang={l.language}>{l.then}</p>
-                  <p>
-                    {today} · <strong lang="en">{l.topic}</strong>
-                    <br />
-                    <span lang={l.language}>{l.now}</span>
-                  </p>
-                </div>
-              ))}
-              <h3>
-                {list} ({history.length}/20)
-              </h3>
-              {history.map((g) => (
-                <details key={g.date}>
-                  <summary>
-                    {g.title} · {new Date(g.date).toLocaleDateString(lang)}
-                  </summary>
-                  {g.note && <p>{g.note}</p>}
-                  {g.lines.map((c) => (
-                    <p key={c.sequence} lang={c[lang] ? lang : "en"}>
-                      #{c.sequence} {c[lang] ?? c.en}
-                    </p>
-                  ))}
-                  <button
-                    className="text-link"
-                    onClick={() =>
-                      update((old) => old.filter((x) => x.date !== g.date))
-                    }
-                  >
-                    {forget}
-                  </button>
-                </details>
-              ))}
-              {!!history.length && (
-                <button
-                  className="text-link"
-                  onClick={() => {
-                    if (window.confirm(clear + "?")) update(() => [])
-                  }}
-                >
-                  {clear}
-                </button>
-              )}
-            </>
-          )}
-        </>
-      )}
     </div>
   )
 }
 
 function Partner({
+  roomLinks,
   partner,
   lang,
-  query,
-  source,
+  tab,
+  title,
 }: {
+  roomLinks: boolean
   partner: NonNullable<Room["partner"]>
   lang: Language
-  query: string
-  source: string[]
+  tab: number
+  title: string
 }) {
   const ask = useAction(api.study.ask)
-  const [answers, setAnswers] = useState(new Map<string, string>())
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState("")
-  const question = query.trim()
-  const key = question.toLowerCase().replace(/\s+/g, " ")
+  const [draft, setDraft] = useState("")
+  const [thread, setThread] = useState<
+    { question: string; answer?: string; error?: boolean }[]
+  >([])
+  const log = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLInputElement>(null)
+  const last = thread.at(-1)
+  const busy = last && !last.answer && !last.error
+  const question = draft.trim()
+  const waiting = partner.status === "pending"
+  const [prompt, thinking] = {
+    en: ["Ask about this sermon…", "Thinking…"],
+    fr: ["Posez une question sur ce message…", "Réflexion…"],
+    es: ["Pregunta sobre este sermón…", "Pensando…"],
+  }[lang]
+  useEffect(() => {
+    if (tab === 1 && log.current)
+      log.current.scrollTop = log.current.scrollHeight
+  }, [thread, tab])
+  async function submit() {
+    if (!question || busy || waiting) return
+    const previous = last?.answer
+      ? { question: last.question, answer: last.answer.slice(0, 1200) }
+      : undefined
+    setDraft("")
+    input.current?.focus()
+    setThread([...thread, { question }])
+    let answer
+    try {
+      answer = await ask({
+        code: partner.code,
+        lang,
+        question,
+        previous,
+      })
+    } catch {
+      answer = null
+    }
+    setThread([
+      ...thread,
+      answer ? { question, answer } : { question, error: true },
+    ])
+  }
   const [send, notice, offline, related, pending, unavailable, empty, current] =
     {
       en: [
         "Ask AI",
-        "Sends your question and excerpts to Groq. Check answers against the sources.",
-        "AI unavailable or limit reached. Use the local matches below.",
+        "Questions search Supermemory when configured. Sends your question, previous exchange and sources to Cloudflare Workers AI. AI answers can contain mistakes.",
+        "AI unavailable or limit reached. Try Search.",
         "Earlier sermons · Supermemory",
         "Finding connections…",
         "Archive unavailable. Local study still works.",
@@ -293,7 +158,7 @@ function Partner({
       ],
       fr: [
         "Demander à l’IA",
-        "Question et extraits envoyés à Groq. Vérifiez les sources.",
+        "Recherche automatique dans Supermemory si disponible. Question, échange précédent et sources envoyés à Cloudflare Workers AI. Vérifiez les sources.",
         "IA indisponible ou limite atteinte. Consultez les extraits.",
         "Messages précédents · Supermemory",
         "Recherche en cours…",
@@ -303,7 +168,7 @@ function Partner({
       ],
       es: [
         "Preguntar a la IA",
-        "Se envían tu pregunta y fragmentos a Groq. Verifica las fuentes.",
+        "Búsqueda automática en Supermemory si está disponible. Se envían tu pregunta, el intercambio anterior y las fuentes a Cloudflare Workers AI. Verifica las fuentes.",
         "IA no disponible o límite alcanzado. Consulta los fragmentos.",
         "Sermones anteriores · Supermemory",
         "Buscando conexiones…",
@@ -314,68 +179,80 @@ function Partner({
     }[lang]
   return (
     <>
-      {partner.ask && (
+      {tab === 1 && partner.ask && (
         <>
-          <p className="muted">{notice}</p>
-          <button
-            className="outline"
-            disabled={
-              !key || busy || answers.has(key) || partner.status === "pending"
-            }
-            onClick={async () => {
-              setBusy(true)
-              setFailed("")
-              try {
-                const answer = await ask({ code: partner.code, lang, question })
-                if (answer) setAnswers((old) => new Map(old).set(key, answer))
-                else setFailed(key)
-              } catch {
-                setFailed(key)
-              } finally {
-                setBusy(false)
-              }
+          <div className="chat-log" role="log" aria-label={send} ref={log}>
+            {!thread.length && (
+              <div className="chat-intro">
+                <strong>{title}</strong>
+                <p>{waiting ? pending : prompt}</p>
+              </div>
+            )}
+            {thread.map((turn, i) => (
+              <div key={i}>
+                <div className="chat-question">{turn.question}</div>
+                <div className="chat-answer">
+                  <strong>{send}</strong>
+                  <div>{turn.error ? offline : turn.answer || thinking}</div>
+                  {turn.answer?.includes("[1]") ||
+                  turn.answer?.match(/\[[2-4]\]/) ? (
+                    <small>
+                      {turn.answer.includes("[1]") &&
+                        "[1] " + current + " · " + title}
+                      {partner.related.map(
+                        (item, index) =>
+                          turn.answer?.includes("[" + (index + 2) + "]") && (
+                            <span key={item.date}>
+                              {" "}
+                              · [{index + 2}] {item.title}
+                            </span>
+                          )
+                      )}
+                    </small>
+                  ) : null}
+                </div>
+              </div>
+            ))}
+          </div>
+          <form
+            className="chat-compose"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void submit()
             }}
           >
-            {busy ? "…" : send}
-          </button>
-          <div aria-live="polite">
-            {answers.has(key) ? (
-              <>
-                <p>{answers.get(key)}</p>
-                <details>
-                  <summary>[1] {current}</summary>
-                  {source.map((line, i) => (
-                    <p key={i} lang="en">
-                      {line}
-                    </p>
-                  ))}
-                </details>
-              </>
-            ) : failed === key && key ? (
-              <p>{offline}</p>
-            ) : null}
-          </div>
+            <input
+              ref={input}
+              aria-label={prompt}
+              placeholder={prompt}
+              maxLength={160}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+            />
+            <button
+              className="primary"
+              aria-label={send}
+              disabled={!question || busy || waiting}
+            >
+              <ArrowUp size={20} />
+            </button>
+          </form>
+          <small className="muted">{notice}</small>
         </>
       )}
-      <h3>{related}</h3>
-      {partner.status === "pending" ? (
-        <p>{pending}</p>
-      ) : partner.status !== "accepted" ? (
-        <p>{unavailable}</p>
-      ) : (
-        !partner.related.length && <p>{empty}</p>
-      )}
-      {partner.related.map((item, i) => (
-        <div key={item.date}>
-          <strong>
-            [{i + 2}] {item.title} ·{" "}
-            {new Date(item.date).toLocaleDateString(lang, {
-              dateStyle: "medium",
-            })}
-          </strong>
-          <p lang="en">{item.text}</p>
-        </div>
-      ))}
+      <div hidden={tab !== 2 || !!roomLinks}>
+        <h3>{related}</h3>
+        {partner.status === "pending" ? (
+          <p>{pending}</p>
+        ) : partner.status !== "accepted" ? (
+          <p>{unavailable}</p>
+        ) : (
+          !partner.related.length && <p>{empty}</p>
+        )}
+        {partner.related.map((item) => (
+          <p key={item.date}>{item.title}</p>
+        ))}
+      </div>
     </>
   )
 }

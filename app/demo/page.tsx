@@ -11,7 +11,7 @@ import {
 } from "lucide-react"
 import { Header } from "@/components/header"
 import { ReaderView } from "@/components/reader"
-import { narrate, type VoiceIssue } from "@/lib/narration"
+import { demoNarration, type VoiceIssue } from "@/lib/narration"
 import { neighbor, storm } from "@/lib/sermons"
 import type { Language } from "@/lib/service"
 
@@ -47,7 +47,8 @@ export default function Demo() {
   const [paused, setPaused] = useState(false)
   const [muted, setMuted] = useState(false)
   const [issue, setIssue] = useState<VoiceIssue | null>(null)
-  const narration = useRef<ReturnType<typeof narrate> | null>(null)
+  const media = useRef<HTMLAudioElement>(null)
+  const narration = useRef<ReturnType<typeof demoNarration> | null>(null)
   const { title, captions } = sermon
   const other = sermon === storm ? neighbor : storm
   const current = captions[index]
@@ -56,8 +57,10 @@ export default function Demo() {
   const labels = audioLabels[lang]
 
   useLayoutEffect(() => {
-    if (!current || muted) return
-    const line = narrate(
+    if (!current || muted || !media.current) return
+    const line = demoNarration(
+      media.current,
+      `/demo-audio/${sermon === storm ? "storm" : "neighbor"}-${lang}-${current.sequence}.mp3`,
       current[lang],
       lang,
       () => setIndex(index + 1),
@@ -68,7 +71,7 @@ export default function Demo() {
       line.cancel()
       narration.current = null
     }
-  }, [current, index, lang, muted])
+  }, [current, index, lang, muted, sermon])
 
   useEffect(() => {
     if (!current || issue) return
@@ -78,7 +81,7 @@ export default function Demo() {
     }
     if (!muted) {
       // Strict Mode mounts and disposes a trial effect. Only start the
-      // utterance that still belongs to the rendered caption.
+      // audio that still belongs to the rendered caption.
       const line = narration.current
       queueMicrotask(() => {
         if (line === narration.current) line?.play()
@@ -105,8 +108,7 @@ export default function Demo() {
     <>
       <Header />
       <main className="room">
-        <div className="center solo-entry">
-        </div>
+        <audio ref={media} preload="none" />
         <ReaderView
           key={title}
           room={{
@@ -192,7 +194,7 @@ export default function Demo() {
               </div>
               <div className="demo-options">
                 <span className="muted">
-                  Demo audio uses your browser’s voice.
+                  AI narration · Browser voice fallback
                 </span>
                 <button
                   type="button"

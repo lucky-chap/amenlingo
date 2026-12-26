@@ -16,7 +16,10 @@ const request = vi.fn(async (url: string, init: RequestInit) => {
   const body = JSON.parse(String(init.body))
   if (url === "https://token.assemblyai.com/v1/token")
     return Response.json({ token: "temporary" })
-  if (url === "https://api.groq.com/openai/v1/chat/completions")
+  if (
+    url ===
+    "https://api.cloudflare.com/client/v4/accounts/test-account/ai/v1/chat/completions"
+  )
     return Response.json({
       choices: [
         {
@@ -39,7 +42,8 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.stubEnv("ASSEMBLYAI_API_KEY", "test-secret")
   vi.stubEnv("TTS_DELIVERY", undefined)
-  vi.stubEnv("GROQ_API_KEY", "test-provider")
+  vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "test-account")
+  vi.stubEnv("CLOUDFLARE_API_TOKEN", "test-provider")
   vi.stubGlobal("fetch", request)
 })
 afterEach(() => {
@@ -75,7 +79,7 @@ test("only a live host can mint scoped temporary tokens and the window never ren
 })
 
 test("one automatic translation per language and one stored file per channel, shared across readers", async () => {
-  vi.stubEnv("GROQ_MODEL", "selected-model")
+  vi.stubEnv("CLOUDFLARE_AI_MODEL", "selected-model")
   const t = setup()
   const host = await t.mutation(api.rooms.create, { title: "A" })
   const args = { ...host, turnId: "stream:1", en: "Peace" }
@@ -96,7 +100,7 @@ test("one automatic translation per language and one stored file per channel, sh
   }
   expect(request).toHaveBeenCalledTimes(4)
   const models = request.mock.calls
-    .filter(([url]) => url.includes("api.groq.com"))
+    .filter(([url]) => url.includes("api.cloudflare.com"))
     .map(([, init]) => JSON.parse(String(init.body)).model)
   expect(models).toEqual(["selected-model", "selected-model"])
   const voices = request.mock.calls
@@ -180,7 +184,7 @@ test("explicit overload allows one TTS retry, preserving the translation and sto
     await t.action(internal.speech.generate, { id: fr._id })
   expect(request).toHaveBeenCalledTimes(3)
   expect(
-    request.mock.calls.filter(([url]) => url.includes("groq"))
+    request.mock.calls.filter(([url]) => url.includes("cloudflare"))
   ).toHaveLength(1)
   expect((await t.query(api.rooms.watch, { code }))?.captions[0].fr).toBe(
     "Paix"
@@ -645,7 +649,9 @@ test("repeated requests for source text are neither published nor voiced", async
     )
   await t.action(internal.speech.generate, { id: job._id })
   expect(request).toHaveBeenCalledTimes(2)
-  expect(request.mock.calls.every(([url]) => url.includes("groq"))).toBe(true)
+  expect(request.mock.calls.every(([url]) => url.includes("cloudflare"))).toBe(
+    true
+  )
   expect(
     (await t.query(api.rooms.watch, { code: host.code }))?.captions[0].fr
   ).toBeUndefined()
@@ -714,5 +720,77 @@ test("automatic translation restores private vocabulary in the published guide",
   expect((await t.query(api.rooms.watch, { code: host.code }))?.guide).toEqual([
     { sequence: 1, en: "hope", fr: "Espérance", es: "Esperanza" },
   ])
-  expect(request.mock.calls.every(([url]) => !url.includes("groq"))).toBe(true)
+  expect(request.mock.calls.every(([url]) => !url.includes("cloudflare"))).toBe(
+    true
+  )
+})
+
+test.each(["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"])(
+  "missing %s disables optional Workers AI calls",
+  async (key) => {
+    vi.stubEnv(key, " ")
+    const t = setup()
+    expect((await t.query(api.rooms.settings)).translation).toBe(false)
+    expect(
+      await t.action(api.study.ask, {
+        code: "ABCDEF",
+        question: "What?",
+        lang: "en",
+      })
+    ).toBeNull()
+    expect(request).not.toHaveBeenCalled()
+  }
+)
+
+test("Workers AI uses Granite by default and sends credentials only to Cloudflare", async () => {
+  vi.stubEnv("CLOUDFLARE_AI_MODEL", undefined)
+  const t = setup()
+  const host = await t.mutation(api.rooms.create, { title: "Test" })
+  await t.mutation(api.rooms.publish, { ...host, en: "Peace" })
+  vi.advanceTimersByTime(1)
+  await t.finishInProgressScheduledFunctions()
+  const calls = request.mock.calls.filter(
+    ([url]) =>
+      url ===
+      "https://api.cloudflare.com/client/v4/accounts/test-account/ai/v1/chat/completions"
+  )
+  expect(calls).toHaveLength(2)
+  for (const [, init] of calls) {
+    expect(new Headers(init.headers).get("authorization")).toBe(
+      "Bearer test-provider"
+    )
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      model: "@cf/ibm-granite/granite-4.0-h-micro",
+      max_tokens: 450,
+    })
+  }
+  for (const [url, init] of request.mock.calls)
+    if (!url.startsWith("https://api.cloudflare.com/"))
+      expect(new Headers(init.headers).get("authorization")).not.toContain(
+        "test-provider"
+      )
+})
+
+test("automatic translation fills only a missing language on a microphone turn", async () => {
+  const t = setup()
+  const host = await t.mutation(api.rooms.create, { title: "Test" })
+  await t.mutation(api.rooms.publish, {
+    ...host,
+    turnId: "mic:1:0",
+    en: "Peace",
+    fr: "La paix",
+    browserTranslated: false,
+  })
+  vi.advanceTimersByTime(1)
+  await t.finishInProgressScheduledFunctions()
+  const calls = request.mock.calls.filter(([url]) =>
+    url.includes("api.cloudflare.com")
+  )
+  expect(calls).toHaveLength(1)
+  expect(JSON.parse(String(calls[0][1].body)).messages[0].content).toContain(
+    "spanish"
+  )
+  expect(
+    (await t.query(api.rooms.watch, { code: host.code }))?.captions
+  ).toMatchObject([{ fr: "La paix", es: "Paz" }])
 })

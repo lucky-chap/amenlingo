@@ -1,7 +1,15 @@
+import type { Doc } from "./_generated/dataModel"
+import { workersConfigured } from "./providers"
 import { HOUR } from "@convex-dev/rate-limiter"
 import { ConvexError, v } from "convex/values"
 import { internal } from "./_generated/api"
-import { env, internalMutation, mutation, query } from "./_generated/server"
+import {
+  env,
+  internalMutation,
+  mutation,
+  query,
+  type MutationCtx,
+} from "./_generated/server"
 import { editionFor, parsePin, label, scan, settleMs } from "../lib/scripture"
 import { sample } from "../lib/study"
 import { parseGlossary } from "../lib/glossary"
@@ -28,9 +36,7 @@ const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 function studyNamespace() {
   const name = env.SERMON_NAMESPACE
-  return env.SUPERMEMORY_API_KEY &&
-    name &&
-    /^[a-zA-Z0-9_-]{3,64}$/.test(name)
+  return env.SUPERMEMORY_API_KEY && name && /^[a-zA-Z0-9_-]{3,64}$/.test(name)
     ? name
     : undefined
 }
@@ -46,7 +52,7 @@ export const settings = query({
     ...(studyNamespace() && { partnerStudy: true }),
     speech: !!env.ASSEMBLYAI_API_KEY,
     livekit: liveKitConfigured(),
-    translation: !!env.GROQ_API_KEY,
+    translation: workersConfigured(),
   }),
 })
 
@@ -59,13 +65,8 @@ export const create = mutation({
     frenchPilot: v.optional(v.boolean()),
   },
   returns: v.object(host),
-  handler: async (
-    ctx,
-    { title, glossary, study, partnerStudy, frenchPilot }
-  ) => {
-    const namespace = partnerStudy ? studyNamespace() : undefined
-    if (partnerStudy && !namespace)
-      throw new ConvexError("Partner study is unavailable.")
+  handler: async (ctx, { title, glossary, frenchPilot }) => {
+    const namespace = studyNamespace()
     try {
       parseGlossary(glossary)
     } catch (error) {
@@ -91,7 +92,8 @@ export const create = mutation({
         ended: false,
         ...(glossary && { glossary }),
         ...(namespace && { studyNamespace: namespace }),
-        ...(study || namespace ? { guide: [] } : {}),
+        publishGuide: true,
+        guide: [],
         attendance: true,
         ...(frenchPilot && { frenchPilot: true }),
         captions: [],
@@ -129,13 +131,14 @@ export const watch = query({
       title,
       ended,
       captions,
+      ...(room.guideId && { guideId: room.guideId }),
       ...(ended &&
         room.studyNamespace && {
           partner: {
             code,
             status: room.archiveStatus ?? "pending",
             related: room.related ?? [],
-            ask: !!env.GROQ_API_KEY,
+            ask: workersConfigured(),
           },
         }),
       ...(room.teachings && ended && { teachings: room.teachings }),
@@ -324,7 +327,7 @@ export const publish = mutation({
         : {}),
       captions: [...room.captions.slice(-23), caption],
     })
-    const automatic = !!env.GROQ_API_KEY && !browserTranslated
+    const automatic = workersConfigured() && !browserTranslated
     const needed = (["fr", "es"] as const).filter((lang) =>
       caption[lang] ? !!env.ASSEMBLYAI_API_KEY : automatic
     )
@@ -351,6 +354,40 @@ export const publish = mutation({
   },
 })
 
+async function publishGuide(ctx: MutationCtx, room: Doc<"rooms">) {
+  if (!room.publishGuide || room.guideId) return
+  const guideId = await ctx.db.insert("guides", {
+    title: room.title,
+    date: room._creationTime,
+    guide: room.guide ?? [],
+    teachings: room.teachings,
+    scripture: room.scripture,
+    earlierReferences: room.earlierReferences ?? [],
+    studyNamespace: room.studyNamespace,
+    archiveStatus: room.studyNamespace ? "pending" : "unavailable",
+  })
+  await ctx.db.patch(room._id, { guideId })
+  if (
+    workersConfigured() &&
+    room.guide?.length &&
+    (await limiter.limit(ctx, "writing")).ok
+  )
+    await ctx.scheduler.runAfter(0, internal.study.writeGuide, { guideId })
+  if (
+    room.studyNamespace &&
+    room.studyNamespace === studyNamespace() &&
+    room.guide?.length &&
+    (await limiter.limit(ctx, "studies")).ok
+  ) {
+    await ctx.scheduler.runAfter(0, internal.study.archive, {
+      id: guideId,
+      roomId: room._id,
+    })
+  } else if (room.studyNamespace) {
+    await ctx.db.patch(guideId, { archiveStatus: "unavailable" })
+    await ctx.db.patch(room._id, { archiveStatus: "unavailable" })
+  }
+}
 export const end = mutation({
   args: host,
   returns: v.null(),
@@ -358,17 +395,7 @@ export const end = mutation({
     const room = await activeRoom(ctx, code, hostKey)
     await revoke(ctx, room)
     await ctx.db.patch("rooms", room._id, { ended: true })
-    if (room.studyNamespace) {
-      if (
-        room.guide?.length &&
-        room.studyNamespace === studyNamespace() &&
-        (await limiter.limit(ctx, "studies")).ok
-      ) {
-        await ctx.scheduler.runAfter(0, internal.study.archive, {
-          id: room._id,
-        })
-      } else await ctx.db.patch(room._id, { archiveStatus: "unavailable" })
-    }
+    await publishGuide(ctx, room)
     return null
   },
 })
@@ -379,6 +406,7 @@ export const expire = internalMutation({
   handler: async (ctx, { id }) => {
     const expiring = await ctx.db.get("rooms", id)
     if (expiring) {
+      if (!expiring.ended) await publishGuide(ctx, expiring)
       await revoke(ctx, expiring)
       await limiter.reset(ctx, "invites", { key: id })
       for (const name of [

@@ -1,5 +1,5 @@
 import { test, expect } from "vitest"
-import { recentRooms } from "../lib/companion"
+import { studyThemes, recentRooms } from "../lib/companion"
 import { connections, matches, readHistory, remember } from "../lib/companion"
 const guide = (date: number, en = "Trust", fr = "Confiance") => ({
   title: "Service",
@@ -48,4 +48,9 @@ test("recent links expire after six hours, saved notes remain readable", () => {
   expect(recentRooms(raw, 100 + 6 * 3600000)).toEqual([])
   const saved = { ...guide(100), code: entry.code, note: "Reflection" }
   expect(readHistory(JSON.stringify([saved]))).toEqual([saved])
+})
+
+test("fallback study themes use the language of the sermon and omit isolated filler", () => {
+  expect(studyThemes(guide(1).lines, "fr")).toEqual(["confiance"])
+  expect(studyThemes(guide(1, "This ordinary sermon").lines, "en")).toEqual([])
 })

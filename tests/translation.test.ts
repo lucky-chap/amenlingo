@@ -1,6 +1,7 @@
 import { expect, test, vi } from "vitest"
 import {
   packAvailability,
+  translationRoute,
   loadTranslators,
   translate,
 } from "../lib/translation"
@@ -131,3 +132,24 @@ test("broken term markers fail only the affected language and human text wins", 
     ).toEqual(words)
   }
 })
+
+test.each([
+  ["auto", true, true, true, true],
+  ["auto", false, true, false, true],
+  ["auto", false, false, false, false],
+  ["auto", true, false, true, false],
+  ["device", true, true, true, false],
+  ["device", false, true, false, false],
+  ["cloud", true, true, false, true],
+  ["cloud", false, true, false, true],
+  ["cloud", true, false, false, false],
+] as const)(
+  "engine %s with packs=%s and Cloudflare=%s",
+  (engine, packs, configured, local, cloud) => {
+    expect(translationRoute(engine, packs, configured)).toEqual({
+      local,
+      cloud,
+      ready: local || cloud,
+    })
+  }
+)
