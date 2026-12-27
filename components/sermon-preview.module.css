@@ -1,0 +1,107 @@
+.preview {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  min-width: 0;
+  padding: clamp(20px, 2.2vw, 30px);
+  border-radius: 28px;
+  color: white;
+  background:
+    radial-gradient(ellipse at 105% 0%, #ac495f, transparent 60%),
+    linear-gradient(135deg, #492838, #87374e 72%, #a74359);
+  box-shadow:
+    0 18px 42px -22px #71273d88,
+    inset 0 0 0 1px #ffffff24;
+}
+.preview::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: repeating-radial-gradient(
+    ellipse 78% 110% at 108% -24%,
+    transparent 0 9px,
+    #ffd5dc22 10px,
+    transparent 11px
+  );
+  mask-image: linear-gradient(220deg, black, transparent 66%);
+}
+.heading,
+.controls,
+.wave,
+.options {
+  display: flex;
+  align-items: center;
+}
+.heading {
+  gap: 7px;
+  font-weight: 600;
+  font-size: 14px;
+  flex-wrap: wrap;
+}
+.heading span {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 500;
+}
+.preview blockquote {
+  margin: 22px 0 18px;
+  min-height: 3.9em;
+  display: grid;
+  align-items: center;
+  font: 500 clamp(21px, 2vw, 26px)/1.3 var(--serif);
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.controls {
+  gap: 16px;
+}
+.preview .play,
+.preview .play:hover {
+  width: 44px;
+  height: 44px;
+  background: white;
+  border-radius: 50%;
+  color: #7d3248;
+  flex: none;
+}
+.preview .play:hover {
+  background: #ffe0e6;
+}
+.wave {
+  flex: 1;
+  gap: 1%;
+}
+.wave span {
+  flex: 1;
+  border-radius: 4px;
+  background: #fff;
+}
+.options {
+  margin-top: 20px;
+  background: #260b1a40;
+  border-radius: 24px;
+  padding: 3px;
+}
+.options button {
+  flex: 1;
+  color: white;
+  min-height: 38px;
+  font-size: 14px;
+  border-radius: 22px;
+}
+.options button:hover {
+  background: #ffffff1f;
+}
+.options button[aria-pressed="true"] {
+  background: white;
+  color: #6b2e40;
+}
+.preview button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+.preview small {
+  display: block;
+  margin-top: 10px;
+}

@@ -37,6 +37,6 @@ work.
 <!-- To turn this off, run npx convex ai-files disable. -->
 <!-- END:convex-agent-rules -->
 
-## SermonBridge project log
+## AmenLingo project log
 
 Keep `hackathon.md` current with each meaningful implementation change or new test result. Use the Build Break skill and record what changed, what was verified and what remains unresolved. Distinguish simulations from live tests. Keep the public log free of secrets and sermon content. Update `CHANGELOG.md` and `README.md` when their descriptions or verification details change.

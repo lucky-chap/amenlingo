@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "sermon-bridge",
+      "name": "amenlingo",
       "dependencies": {
         "@convex-dev/rate-limiter": "^0.5.0",
         "@convex-dev/workflow": "0.5.1",

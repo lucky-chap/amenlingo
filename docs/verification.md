@@ -1,4 +1,4 @@
-# SermonBridge verification
+# AmenLingo verification
 
 [Project overview](../README.md) · [Service and developer guide](guide.md)
 

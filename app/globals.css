@@ -74,8 +74,7 @@ textarea {
 }
 button,
 .button,
-.text-link,
-.sample {
+.text-link {
   display: inline-flex;
   justify-content: center;
   align-items: center;
@@ -210,8 +209,7 @@ summary {
   font-size: 15px;
   font-weight: 600;
 }
-.text-link:hover,
-.sample:hover {
+.text-link:hover {
   text-decoration: underline;
   text-underline-offset: 5px;
 }
@@ -239,13 +237,6 @@ button.text-link:not(:disabled):hover {
   color: var(--accent);
   font-weight: 400;
   letter-spacing: -0.055em;
-}
-.welcome > p {
-  font-size: clamp(16px, 1.4vw, 19px);
-  color: var(--muted);
-  max-width: 24em;
-  text-wrap: balance;
-  margin: 24px auto 32px;
 }
 .welcome form {
   max-width: 430px;
@@ -286,15 +277,6 @@ button.text-link:not(:disabled):hover {
   font-size: 17px;
   padding: 13px 22px;
   gap: 14px;
-}
-.sample {
-  margin: 18px 0 0;
-  min-height: 44px;
-  color: var(--muted);
-  font-size: 14px;
-}
-.sample svg {
-  stroke-width: 1.65;
 }
 
 .room {
@@ -568,9 +550,6 @@ details label {
   .join .primary {
     padding: 14px 21px;
     gap: 9px;
-  }
-  .sample {
-    margin-top: 19px;
   }
   .room {
     padding: 36px 5% 65px;
@@ -1019,7 +998,10 @@ body:has(.study-reader[open]) {
   --button: #f3edeb;
   --tint: #35292c;
 }
-.welcome,
+.home .mast-inner,
+.welcome {
+  max-width: 1200px;
+}
 .library {
   max-width: 1100px;
   margin-inline: auto;
@@ -1053,7 +1035,6 @@ body:has(.study-reader[open]) {
   background-clip: text;
   -webkit-text-fill-color: transparent;
 }
-.welcome > p,
 .library > p {
   margin: 20px 0;
   max-width: 48ch;
@@ -1085,7 +1066,6 @@ body:has(.study-reader[open]) {
   width: 56%;
   height: 60%;
 }
-.library-banner,
 .connections a,
 .guide-grid h2 {
   display: flex;
@@ -1103,7 +1083,6 @@ body:has(.study-reader[open]) {
     inset 0 2px 3px #ffffff35,
     0 4px 7px #15151c1c;
 }
-.library-banner,
 .card,
 .guide-grid a {
   background: var(--panel);
@@ -1113,28 +1092,10 @@ body:has(.study-reader[open]) {
     0 2px 4px #15151c04,
     0 18px 48px -26px #19142135;
 }
-.library-banner {
-  padding: 26px;
-  margin-top: clamp(48px, 10vh, 108px);
-}
-.library-banner .keycap {
-  font-size: 60px;
-  transform: rotate(-6deg);
-}
-.library-banner strong,
-.library-banner small {
-  display: block;
-}
-.library-banner strong {
-  letter-spacing: -0.035em;
-  font-size: 20px;
-}
-.library-banner small,
 .connections small,
 .guide-grid small {
   color: var(--muted);
 }
-.library-banner > svg,
 .guide-grid svg,
 .keycap {
   flex-shrink: 0;
@@ -1160,8 +1121,7 @@ body:has(.study-reader[open]) {
   transition: transform 0.2s;
   overflow-wrap: anywhere;
 }
-.guide-grid a:hover,
-.library-banner:hover {
+.guide-grid a:hover {
   transform: translateY(-3px);
 }
 .cover {
@@ -1277,16 +1237,6 @@ body:has(.study-reader[open]) {
   text-align: right;
 }
 @media (max-width: 650px) {
-  .library-banner {
-    padding: 18px;
-    gap: 12px;
-  }
-  .library-banner .keycap {
-    font-size: 44px;
-  }
-  .library-banner strong {
-    font-size: 17px;
-  }
   .languages button {
     padding-inline: 10px;
   }
@@ -1323,9 +1273,6 @@ body:has(.study-reader[open]) {
   }
   .public-reader .languages:not(.guide-tabs) button {
     padding-inline: 5px;
-  }
-  .library-banner {
-    margin-top: 38px;
   }
 }
 
@@ -1406,11 +1353,8 @@ html {
 .welcome {
   padding-top: clamp(34px, 6vh, 84px);
 }
-.welcome > p:not(.eyebrow) {
-  max-width: 65ch;
-  text-wrap: pretty;
-}
 .entry-grid {
+  scroll-margin-top: calc(var(--mast-height) + 16px);
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
@@ -1461,9 +1405,6 @@ html {
 .entry > .button {
   font-size: 17px;
 }
-.welcome .sample {
-  margin-top: 14px;
-}
 .walkthrough {
   margin-top: 60px;
   padding-top: 46px;
@@ -1498,12 +1439,6 @@ html {
   font-size: 16px;
   line-height: 1.65;
   color: var(--muted);
-}
-.welcome .library-banner {
-  margin-top: 38px;
-}
-.library-banner > svg {
-  margin-left: auto;
 }
 .comparison {
   border-top: 1px solid var(--line);
@@ -1634,7 +1569,6 @@ html {
   }
   .mast a,
   .entry,
-  .library-banner,
   .guide-tabs button,
   .passage-tabs button,
   .languages button {
@@ -1860,4 +1794,52 @@ html {
 @keyframes study-pulse {
   from { opacity: 0.45; }
   to { opacity: 1; }
+}
+
+.welcome-start {
+  display: grid;
+  grid-template-columns: 1.34fr 1fr;
+  align-items: center;
+  gap: 36px 4%;
+}
+.intro .eyebrow {
+  margin-bottom: 18px;
+  color: var(--accent);
+}
+.intro h1 {
+  font-size: clamp(38px, 5.35vw, 60px);
+}
+.intro > p:not(.eyebrow) {
+  margin-top: 18px;
+  max-width: 46ch;
+  font-size: clamp(16px, 1.4vw, 18px);
+  color: var(--muted);
+  text-wrap: pretty;
+}
+.hero-actions {
+  display: flex;
+  gap: 28px;
+  margin-top: 14px;
+}
+.hero-actions a {
+  min-height: 44px;
+  color: var(--accent);
+  font-size: 16px;
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
+.hero-actions a:hover {
+  text-decoration-thickness: 2px;
+}
+@media (max-width: 840px) {
+  .welcome-start {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+  }
+  .intro h1 {
+    font-size: clamp(29px, 9.5vw, 60px);
+  }
+  .intro .eyebrow {
+    margin: 16px 0 12px;
+  }
 }

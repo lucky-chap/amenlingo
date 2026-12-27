@@ -424,6 +424,7 @@ test("LiveKit grants microphone-only publishing to the active host and subscribe
   expect(await t.query(api.rooms.settings)).toEqual({
     speech: true,
     translation: true,
+    titleTranslation: true,
     livekit: true,
   })
   const host = await t.mutation(api.rooms.create, { title: "A" })

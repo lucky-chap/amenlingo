@@ -23,7 +23,12 @@ export const earlierGuide = v.object({
   date: v.number(),
   text: v.string(),
 })
+export const titleTranslations = v.object({
+  fr: v.optional(v.string()),
+  es: v.optional(v.string()),
+})
 export const publicRoom = {
+  titles: v.optional(titleTranslations),
   guideId: v.optional(v.id("guides")),
   frenchPilot: v.optional(v.boolean()),
   frenchInterpreter: v.optional(v.string()),
@@ -86,6 +91,7 @@ export default defineSchema({
       filterFields: ["published", "guideId", "demo"],
     }),
   guides: defineTable({
+    titles: v.optional(titleTranslations),
     demo: v.optional(v.boolean()),
     legacyIndexed: v.optional(v.boolean()),
     transcriptRoom: v.optional(v.id("rooms")),

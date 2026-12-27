@@ -36,6 +36,7 @@ export default function CreateService() {
             const glossary = String(data.get("glossary") ?? "").trim()
             const { code, hostKey } = await create({
               title,
+              ...(settings?.titleTranslation && { translateTitle: true }),
               ...(glossary && { glossary }),
             })
             sessionStorage.setItem("host-" + code, hostKey)
@@ -87,9 +88,9 @@ export default function CreateService() {
             Anyone can read the title, full published transcript, available
             translations and Scripture references after the service, even after
             the room expires. Guides stay in the library. When configured,
-            Cloudflare writes the study and Supermemory indexes multilingual
-            passages for future searches. Get permission from speakers before
-            starting.
+            Cloudflare translates the title and writes the study and Supermemory
+            indexes multilingual passages for future searches. Get permission
+            from speakers before starting.
           </p>
         </div>
         <button

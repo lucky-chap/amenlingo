@@ -6,7 +6,7 @@ import "./globals.css"
 import { ThemeProvider } from "@/components/theme-provider"
 
 export const metadata: Metadata = {
-  title: "SermonBridge",
+  title: "AmenLingo",
   description:
     "Read live sermon captions or listen in English, French, or Spanish.",
   icons: { icon: "/bridge.svg" },

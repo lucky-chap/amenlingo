@@ -1,5 +1,6 @@
 "use client"
 
+import { sermonTitle } from "@/lib/sermon-titles"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import {
   Headphones,
@@ -201,7 +202,10 @@ export default function Demo() {
                   className="text-link"
                   onClick={() => restart(other)}
                 >
-                  Try “{other.title}”
+                  <span lang={lang}>
+                    {{ en: "Try", fr: "Essayer", es: "Probar" }[lang]} “
+                    {sermonTitle(other, lang)}”
+                  </span>
                 </button>
               </div>
             </div>

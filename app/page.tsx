@@ -5,9 +5,7 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 import {
   ArrowRight,
-  CirclePlay,
   Hash,
-  BookOpen,
   Languages,
   Radio,
   Headphones,
@@ -15,7 +13,8 @@ import {
   ScanLine,
   BookMarked,
 } from "lucide-react"
-import { AudioLogo, Header } from "@/components/header"
+import { SermonPreview } from "@/components/sermon-preview"
+import { Header } from "@/components/header"
 
 export default function Page() {
   const router = useRouter()
@@ -23,21 +22,65 @@ export default function Page() {
   const [error, setError] = useState(false)
   return (
     <div className="home">
-      <Header />
+      <Header hideLibrary />
       <main className="welcome">
-        <p className="eyebrow">
-          <Languages size={16} /> English · Français · Español
-        </p>
-        <h1>
-          Follow the <AudioLogo /> sermon
-          <br />
-          in <em>your language.</em>
-        </h1>
-        <p>
-          SermonBridge turns an English sermon into live captions and audio in
-          three languages. After the service, anyone can search the public
-          transcript and explore the study guide.
-        </p>
+        <div className="welcome-start">
+          <div className="intro">
+            <p className="eyebrow">
+              <Languages size={16} /> English · Français · Español
+            </p>
+            <h1>
+              Follow the sermon
+              <br />
+              in <em>your language.</em>
+            </h1>
+            <p>
+              Your pastor speaks in English. Read live captions or listen on
+              your phone in English, French or Spanish. No listener account
+              needed.
+            </p>
+            <div className="hero-actions">
+              <Link href="/host" className="text-link">
+                <Radio size={19} /> Host
+              </Link>
+              <a href="#join" className="text-link">
+                <Headphones size={19} /> Join
+              </a>
+            </div>
+          </div>
+          <SermonPreview />
+        </div>
+        <section className="walkthrough" aria-labelledby="walk-title">
+          <h2 id="walk-title">
+            From Sunday’s message to <em>midweek study.</em>
+          </h2>
+          <div>
+            <article>
+              <MessagesSquare />
+              <h3>Listen in your language</h3>
+              <p>
+                Choose English, French or Spanish. Switch between audio and
+                captions on your phone as the speaker teaches.
+              </p>
+            </article>
+            <article>
+              <ScanLine />
+              <h3>Follow the Scripture</h3>
+              <p>
+                Open passages as they’re mentioned and pick a Bible edition.
+                Chapter references start with a short preview.
+              </p>
+            </article>
+            <article>
+              <BookMarked />
+              <h3>Return to the teaching</h3>
+              <p>
+                Explore the main ideas, compare related sermons and choose one
+                practical step. Keep personal notes in your browser.
+              </p>
+            </article>
+          </div>
+        </section>
         <div className="entry-grid" id="join">
           <form
             className="entry"
@@ -94,52 +137,6 @@ export default function Page() {
             </Link>
           </section>
         </div>
-        <Link href="/demo" className="sample">
-          <CirclePlay size={18} />
-          Try a sample sermon
-        </Link>
-        <section className="walkthrough" aria-labelledby="walk-title">
-          <h2 id="walk-title">
-            From Sunday’s message to <em>midweek study.</em>
-          </h2>
-          <div>
-            <article>
-              <MessagesSquare />
-              <h3>Listen in your language</h3>
-              <p>
-                Choose English, French or Spanish. Switch between audio and
-                captions on your phone as the speaker teaches.
-              </p>
-            </article>
-            <article>
-              <ScanLine />
-              <h3>Follow the Scripture</h3>
-              <p>
-                Open passages as they’re mentioned and pick a Bible edition.
-                Chapter references start with a short preview.
-              </p>
-            </article>
-            <article>
-              <BookMarked />
-              <h3>Return to the teaching</h3>
-              <p>
-                Explore the main ideas, compare related sermons and choose one
-                practical step. Keep personal notes in your browser.
-              </p>
-            </article>
-          </div>
-        </section>
-        <Link href="/recent" className="library-banner">
-          <span className="keycap">
-            <BookOpen />
-          </span>
-          <span>
-            <strong>Explore the public library</strong>
-            <small>Study guides · Scripture · Sermon connections</small>
-          </span>
-
-          <ArrowRight />
-        </Link>
       </main>
     </div>
   )

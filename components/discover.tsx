@@ -1,5 +1,6 @@
 "use client"
 
+import { sermonTitle } from "@/lib/sermon-titles"
 import { StudyLoading } from "@/components/study-loading"
 import Link from "next/link"
 import { useEffect, useState } from "react"
@@ -86,7 +87,7 @@ function Results({
           key={hit.guideId + ":" + hit.sequence}
           href={passageUrl(hit.guideId, lang, hit.sequence)}
         >
-          <strong>{hit.title} ↗</strong>
+          <strong>{sermonTitle(hit, lang)} ↗</strong>
           <small>
             {hit.demo
               ? "Obed · " +

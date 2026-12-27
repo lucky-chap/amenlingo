@@ -12,7 +12,7 @@ import {
 } from "lucide-react"
 import { useTheme } from "next-themes"
 
-export function AudioLogo() {
+function AudioLogo() {
   return (
     <span className="keycap" aria-hidden="true">
       <AudioLines />
@@ -20,7 +20,7 @@ export function AudioLogo() {
   )
 }
 
-export function Header() {
+export function Header({ hideLibrary = false }: { hideLibrary?: boolean }) {
   const { resolvedTheme, setTheme } = useTheme()
   return (
     <div className="mast-space">
@@ -28,7 +28,7 @@ export function Header() {
         <div className="mast-inner">
           <Link href="/" className="wordmark">
             <AudioLogo />
-            SermonBridge
+            AmenLingo
           </Link>
           <nav aria-label="Main navigation">
             <Link href="/#join">
@@ -39,10 +39,12 @@ export function Header() {
               <Radio />
               Host
             </Link>
-            <Link href="/recent">
-              <BookOpen />
-              Library
-            </Link>
+            {!hideLibrary && (
+              <Link href="/recent">
+                <BookOpen />
+                Library
+              </Link>
+            )}
             <Link href="/demo">
               <CirclePlay />
               Demo

@@ -1,4 +1,4 @@
-# SermonBridge
+# AmenLingo
 
 **[View Video Demo](https://www.youtube.com/watch?v=YOUR_VIDEO_ID)** · **[Live App](https://sermon-bridge-seven.vercel.app/)**
 
@@ -6,7 +6,7 @@ My pastor once went to preach in a community where the people he’d come to mee
 
 I kept coming back to one question. **What good is a microphone if everyone can hear you and no one understands you?**
 
-I built SermonBridge so someone in that congregation could take out their phone, choose a supported language and follow along from the first verse.
+I built AmenLingo so someone in that congregation could take out their phone, choose a supported language and follow along from the first verse.
 
 ## One sermon, three languages
 
@@ -14,7 +14,7 @@ The pastor speaks in English. You scan a QR code, put on your headphones and cho
 
 When the pastor says “Mark chapter two, verse five,” you can open the passage right there. After church, search for the part you remember, read it in context and see how it connects to last Sunday’s message.
 
-**Try it.** Switch languages halfway through the sample. Then search Recent for _faith_ and open **Connections** to compare two Sundays side by side.
+**Try it.** Play the short preview on the home page and switch languages to hear the same line in another voice. Then search Recent for _faith_ and open **Connections** to compare two Sundays side by side.
 
 **Before hosting**, get permission. Live services automatically publish a public guide with the transcript and available translations. AI can make mistakes. Check important wording against the original.
 

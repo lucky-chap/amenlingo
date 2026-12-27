@@ -1,10 +1,10 @@
-# SermonBridge service and developer guide
+# AmenLingo service and developer guide
 
 [Project overview](../README.md) · [Setup](#development-with-convex-cloud) · [Run a service](#run-a-service) · [Privacy](#cost-retention-and-privacy) · [Verification](verification.md)
 
 A pastor speaks English into one microphone. Congregants scan the room QR code, follow a link or enter a six-character code. They can read live captions, adjust the text size and listen through headphones in English, French or Spanish. No listener account is required.
 
-English uses LiveKit WebRTC when configured and short Convex WAV clips otherwise. French and Spanish play shared AI voices. **Browser voice (fallback)** uses the listener’s own speech engine. Choose **Try a sample sermon** on the home page to open `/demo`. **Faith in the Middle of the Storm** follows Mark 4:35–41 in 28 captions. Both samples use bundled AssemblyAI MP3 narration in English, French and Spanish. Each caption stays on screen until its clip finishes. If an audio file fails or stalls for ten seconds, browser speech takes over for that caption. **Pause** holds both voice and text. Switching languages reads the current caption in the selected language. **Mute** switches to timed reading. If autoplay is blocked, tap **Listen** or choose **Read without audio**. Choose **Try “Love your neighbor”** for the shorter seven-caption sample. Neither demo requires a room, microphone or API key.
+English uses LiveKit WebRTC when configured and short Convex WAV clips otherwise. French and Spanish play shared AI voices. **Browser voice (fallback)** uses the listener’s own speech engine. Choose **Demo** in the navigation to open `/demo`. **Faith in the Middle of the Storm** follows Mark 4:35–41 in 28 captions. Both samples use bundled AssemblyAI MP3 narration in English, French and Spanish. Each caption stays on screen until its clip finishes. If an audio file fails or stalls for ten seconds, browser speech takes over for that caption. **Pause** holds both voice and text. Switching languages reads the current caption in the selected language. **Mute** switches to timed reading. If autoplay is blocked, tap **Listen** or choose **Read without audio**. Choose **Try “Love your neighbor”** for the shorter seven-caption sample. Neither demo requires a room, microphone or API key.
 
 The home page offers **Join a service** and **Host a service** together. Fixed navigation also opens the library and demo. Transitions respect reduced-motion preferences.
 
@@ -12,7 +12,9 @@ The header and hero share the rose waveform logo. The browser tab uses a matchin
 
 ## Translation
 
-[Open SermonBridge](https://sermon-bridge-seven.vercel.app). Live listeners, the sample demo and public guides start in French. Switch to English or Spanish in the language tabs.
+The sample titles have prepared French and Spanish translations. When Workers AI is configured, the host form requests translations of new service titles at creation. Convex uses the existing caption translator once per target language, including its retry for clarification responses. Listeners share the results, which also appear on the published guide. The host keeps the original title. Older guides and missing translations fall back to the original unless a prepared title matches.
+
+[Open AmenLingo](https://sermon-bridge-seven.vercel.app). Live listeners, the sample demo and public guides start in French. Switch to English or Spanish in the language tabs.
 
 The grey host panel shows green checks for configured or connected services. Before startup these checks reflect configuration only. The panel also shows queued speech, dropped audio and pending captions. **Last sent** follows each published caption as its translations arrive. **Hold caption** keeps that line selected while listeners continue receiving new lines. **Back to latest** resumes following.
 
@@ -193,7 +195,7 @@ When playback falls over six seconds behind and a newer turn exists, the player 
 In a listener browser supporting User Timing, select French or Spanish, listen to a turn and inspect the latest scheduled turn in the developer console.
 
 ```js
-console.table(performance.getEntriesByName("sermonbridge-narration").at(-1)?.detail)
+console.table(performance.getEntriesByName("amenlingo-narration").at(-1)?.detail)
 ```
 
 The values in milliseconds cover capture to publication (including speech and recognition), publication to server translation, translation to first playable file, delivery and waiting to request it, download and decoding, and the remaining playback queue. The total estimates capture to scheduled start. Manual translations include their preparation in the first interval. Clock differences can skew cross-device values. This local measurement excludes headphone hardware and contains no sermon text, URLs or identifiers.

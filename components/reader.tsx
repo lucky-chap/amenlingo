@@ -1,4 +1,5 @@
 "use client"
+import { sermonTitle } from "@/lib/sermon-titles"
 import type { Announcement } from "@/lib/reference-packet"
 
 import { useMutation } from "convex/react"
@@ -166,7 +167,8 @@ export function ReaderView({
 }) {
   const [saved, save] = useState<Room["captions"]>([])
   const [size, setSize] = useState(1)
-  const { title, ended } = room
+  const { ended } = room
+  const title = sermonTitle(room, lang)
   const captions = readerCaptions(room.captions, lang)
   const latest = captions.at(-1)
   const spoken = playingTurn
@@ -196,7 +198,7 @@ export function ReaderView({
                 ? labels.disconnected
                 : labels.live}
         </p>
-        <h1 lang="en">{title}</h1>
+        <h1 lang={title === room.title ? "en" : lang}>{title}</h1>
       </div>
       <div className="languages">
         {(Object.keys(languages) as Language[]).map((key) => (

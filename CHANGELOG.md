@@ -1,6 +1,12 @@
-# SermonBridge changelog
+# AmenLingo changelog
 
 ## 2026-12-27
+
+- Rename the app to AmenLingo, widen the homepage and remove its library links and inline headline logo. Replace the sample link in the hero with underlined Host and Join links.
+
+- Add an interactive homepage preview with multilingual captions, recorded audio and a waveform. Show the midweek study overview directly below the hero, followed by Join and Host.
+
+- Show localized sermon titles in the reader, library, study guides, search and comparisons. Prepare sample translations and request French and Spanish titles for new hosted services when Workers AI is configured.
 
 - Remove the standalone Convex launcher and custom Next.js output directory. Document local frontend settings and cloud provider configuration separately.
 
@@ -124,7 +130,7 @@
 
 ## 2026-12-23 — V1 local prototype
 
-SermonBridge lets a congregation follow one English sermon in English, French or Spanish. **Convex delivers live captions. Each listener’s browser can read them aloud.** V1 does not broadcast the preacher’s microphone audio.
+AmenLingo lets a congregation follow one English sermon in English, French or Spanish. **Convex delivers live captions. Each listener’s browser can read them aloud.** V1 does not broadcast the preacher’s microphone audio.
 
 ### What works
 

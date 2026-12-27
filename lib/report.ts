@@ -26,13 +26,13 @@ export function report(kind: Issue) {
             event_id: event.event_id,
             timestamp: event.timestamp,
             level: "error",
-            message: "SermonBridge issue",
+            message: "AmenLingo issue",
             tags: { screen: event.tags?.screen, kind: event.tags?.kind },
           }),
         })
       }
       sentry.captureEvent({
-        message: "SermonBridge issue",
+        message: "AmenLingo issue",
         level: "error",
         tags: { screen, kind },
       })

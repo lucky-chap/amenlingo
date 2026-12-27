@@ -2,12 +2,14 @@ import { start } from "@convex-dev/workflow"
 import { searchable } from "../lib/companion"
 import { retainTranslation } from "./transcript"
 import type { Doc } from "./_generated/dataModel"
-import { workersConfigured } from "./providers"
+import { preparedTitles } from "../lib/sermon-titles"
+import { translateTurn, workersConfigured } from "./providers"
 import { HOUR } from "@convex-dev/rate-limiter"
 import { ConvexError, v } from "convex/values"
 import { internal } from "./_generated/api"
 import {
   env,
+  internalAction,
   internalMutation,
   mutation,
   query,
@@ -22,6 +24,7 @@ import {
   publicRoom,
   textFields,
   scriptureSettings,
+  titleTranslations,
 } from "./schema"
 import {
   activeRoom,
@@ -50,12 +53,14 @@ export const settings = query({
     speech: v.boolean(),
     livekit: v.boolean(),
     translation: v.boolean(),
+    titleTranslation: v.optional(v.boolean()),
   }),
   handler: () => ({
     ...(studyNamespace() && { partnerStudy: true }),
     speech: !!env.ASSEMBLYAI_API_KEY,
     livekit: liveKitConfigured(),
     translation: workersConfigured(),
+    titleTranslation: workersConfigured(),
   }),
 })
 
@@ -63,12 +68,13 @@ export const create = mutation({
   args: {
     title: v.string(),
     glossary: v.optional(v.string()),
+    translateTitle: v.optional(v.boolean()),
     study: v.optional(v.boolean()),
     partnerStudy: v.optional(v.boolean()),
     frenchPilot: v.optional(v.boolean()),
   },
   returns: v.object(host),
-  handler: async (ctx, { title, glossary, frenchPilot }) => {
+  handler: async (ctx, { title, glossary, frenchPilot, translateTitle }) => {
     const namespace = studyNamespace()
     try {
       parseGlossary(glossary)
@@ -102,6 +108,12 @@ export const create = mutation({
         ...(frenchPilot && { frenchPilot: true }),
         captions: [],
       })
+      if (translateTitle && workersConfigured() && !preparedTitles(title)) {
+        await ctx.scheduler.runAfter(0, internal.rooms.translateServiceTitle, {
+          id,
+          title,
+        })
+      }
       await ctx.scheduler.runAfter(6 * HOUR, internal.rooms.expire, { id })
       return { code, hostKey }
     }
@@ -109,6 +121,38 @@ export const create = mutation({
   },
 })
 
+export const translateServiceTitle = internalAction({
+  args: { id: v.id("rooms"), title: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { id, title }) => {
+    const titles: { fr?: string; es?: string } = {}
+    await Promise.all(
+      (["fr", "es"] as const).map(async (lang) => {
+        try {
+          const value = await translateTurn(title, lang)
+          if (value.length <= 180 && !/[\r\n]/.test(value)) titles[lang] = value
+        } catch {
+          // A missing language falls back to the original title.
+        }
+      })
+    )
+    if (titles.fr || titles.es)
+      await ctx.runMutation(internal.rooms.saveServiceTitle, { id, titles })
+    return null
+  },
+})
+export const saveServiceTitle = internalMutation({
+  args: { id: v.id("rooms"), titles: titleTranslations },
+  returns: v.null(),
+  handler: async (ctx, { id, titles }) => {
+    const room = await ctx.db.get(id)
+    if (!room) return null
+    await ctx.db.patch(id, { titles })
+    // A short service can end before both translations arrive.
+    if (room.guideId) await ctx.db.patch(room.guideId, { titles })
+    return null
+  },
+})
 export const watch = query({
   args: { code: v.string() },
   returns: v.union(
@@ -133,6 +177,7 @@ export const watch = query({
     const { title, ended, captions } = room
     return {
       title,
+      ...(room.titles && { titles: room.titles }),
       ended,
       captions,
       ...(room.guideId && { guideId: room.guideId }),
@@ -369,6 +414,7 @@ async function publishGuide(ctx: MutationCtx, room: Doc<"rooms">) {
   if (!room.publishGuide || room.guideId) return
   const guideId = await ctx.db.insert("guides", {
     title: room.title,
+    titles: room.titles,
     date: room._creationTime,
     ...(room.retainTranscript && {
       transcriptRoom: room._id,
@@ -382,7 +428,7 @@ async function publishGuide(ctx: MutationCtx, room: Doc<"rooms">) {
     archiveStatus: room.studyNamespace ? "pending" : "unavailable",
   })
   await ctx.db.patch(room._id, { guideId })
-  await ctx.scheduler.runAfter(0, internal.study.indexLegacy,{})
+  await ctx.scheduler.runAfter(0, internal.study.indexLegacy, {})
   if (room.retainTranscript && room.captions.length)
     await ctx.scheduler.runAfter(0, internal.study.indexTranscript, {
       guideId,

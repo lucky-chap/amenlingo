@@ -1,4 +1,5 @@
 "use client"
+import { sermonTitle } from "@/lib/sermon-titles"
 import { StudyLoading } from "@/components/study-loading"
 import { use, useState } from "react"
 import { useDemoVisibility } from "@/hooks/use-demo-visibility"
@@ -38,7 +39,7 @@ export default function PublicGuide({
                 dateStyle: "long",
               })}
         </p>
-        <h1>{guide.title}</h1>
+        <h1>{sermonTitle(guide, lang)}</h1>
       </div>
       <div className="languages">
         {(Object.keys(languages) as Language[]).map((key) => (

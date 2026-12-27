@@ -271,7 +271,7 @@ test("turn timing reports durations without captions or file URLs", async () => 
   player.play()
   await settle()
   expect(measure).toHaveBeenCalledWith(
-    "sermonbridge-narration",
+    "amenlingo-narration",
     expect.objectContaining({
       detail: {
         captureToPublishMs: 800,

@@ -35,11 +35,12 @@ import {
   internalQuery,
 } from "./_generated/server"
 import { internal } from "./_generated/api"
-import { textFields, earlierGuide, language } from "./schema"
+import { textFields, earlierGuide, language, titleTranslations } from "./schema"
 import { findRoom, limiter } from "./access"
 import type { Doc, Id } from "./_generated/dataModel"
 import { highlights } from "../lib/study"
 
+import { sermonTitle } from "../lib/sermon-titles"
 import { faithDemos } from "../lib/faith-demos"
 
 // Keep archived sample material separate from every service collection.
@@ -278,6 +279,7 @@ export const reserve = internalMutation({
       parallels.push({
         id: other._id,
         title: other.title,
+        displayTitle: sermonTitle(other, lang),
         date: serviceDate(other),
         sequence: line.sequence,
         text: await context(line),
@@ -288,7 +290,7 @@ export const reserve = internalMutation({
     const fallback = excerpts(room, question, lang)
     return {
       id: room._id,
-      title: room.title,
+      title: sermonTitle(room, lang),
       demo: room.demo,
       sequence: first?.sequence,
       parallels,
@@ -428,18 +430,18 @@ export const ask = action({
         index < 0 ? sources.earlier.length + extra.length + 2 : index + 2
       const citation = "[" + number + "]"
       numbered[citation + (sources.demo ? " Related" : " Earlier")] =
-        hit.title +
+        hit.displayTitle +
         " · " +
         new Date(hit.date).toISOString().slice(0, 10) +
         "\n" +
         hit.text
       links.push({
         number,
-        title: hit.title,
+        title: hit.displayTitle,
         id: hit.id,
         sequence: hit.sequence,
       })
-      if (index < 0) extra.push(citation + " " + hit.title)
+      if (index < 0) extra.push(citation + " " + hit.displayTitle)
     }
     if (sources.namespace && env.SUPERMEMORY_API_KEY) {
       try {
@@ -459,7 +461,7 @@ export const ask = action({
           const citation =
             "[" + (sources.earlier.length + extra.length + 2) + "]"
           numbered[citation + " Earlier"] = hit.text
-          extra.push(citation + " " + hit.title)
+          extra.push(citation + " " + sermonTitle(hit, lang))
         }
       } catch {
         /* Keep the service-end results if search fails. */
@@ -587,6 +589,7 @@ export const library = query({
         id: g._id,
         demo: g.demo,
         title: g.title,
+        titles: g.titles,
         date: serviceDate(g),
         reference: g.scripture?.pin || g.earlierReferences[0] || "",
       })),
@@ -675,6 +678,7 @@ export const detail = query({
           id: row._id,
           date: serviceDate(row),
           title: row.title,
+          titles: row.titles,
           reason,
           shared,
           theme,
@@ -708,6 +712,7 @@ export const detail = query({
     return {
       guideId: g._id,
       title: g.title,
+      titles: g.titles,
       guide: g.guide,
       teachings: g.teachings,
       scripture: g.scripture,
@@ -889,6 +894,7 @@ export const discover = query({
       guideId: v.id("guides"),
       date: v.number(),
       title: v.string(),
+      titles: v.optional(titleTranslations),
     })
   ),
   handler: async (ctx, { words, guideId, collection, paginationOpts }) => {
@@ -922,6 +928,7 @@ export const discover = query({
           ...publicLine(line),
           guideId: guide._id,
           title: guide.title,
+          titles: guide.titles,
           demo: guide.demo,
           date: serviceDate(guide),
         })

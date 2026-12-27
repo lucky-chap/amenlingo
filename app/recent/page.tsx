@@ -1,5 +1,6 @@
 "use client"
 
+import { sermonTitle } from "@/lib/sermon-titles"
 import { StudyLoading } from "@/components/study-loading"
 import { useDemoVisibility } from "@/hooks/use-demo-visibility"
 import { Discover } from "@/components/discover"
@@ -106,7 +107,7 @@ export default function Library() {
                     })}
               </small>
               <h2>
-                {g.title}
+                {sermonTitle(g, lang)}
                 <ArrowUpRight size={20} />
               </h2>
             </Link>
@@ -128,7 +129,7 @@ export default function Library() {
           <summary>Older private saves on this browser</summary>
           {legacy.map((g) => (
             <details key={g.date}>
-              <summary>{g.title}</summary>
+              <summary>{sermonTitle(g, lang)}</summary>
               <p>{g.note}</p>
               {g.lines.map((c) => (
                 <p key={c.sequence}>{c.en}</p>

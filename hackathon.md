@@ -1,6 +1,6 @@
 # Hackathon log
 
-- **Project:** SermonBridge
+- **Project:** AmenLingo
 - **Event:** Build Break
 - **What it does:** Shares captions, the original English microphone and AI-spoken French and Spanish translations with listeners who join by code, link or QR.
 - **Live app:** https://sermon-bridge-seven.vercel.app
@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** assemblyai-stt-3-7-realtime, assemblyai-tts-1-1, granite-4.0-h-micro (optional Cloudflare Workers AI)
 - **Started:** 2026-12-23T10:40:50Z
-- **Last updated:** 2026-12-27T02:33:03Z
+- **Last updated:** 2026-12-27T02:50:16Z
 
 ## Partner evidence
 
@@ -298,7 +298,7 @@ Added library and guide placeholders and localized progress messages for search,
 
 ### 2026-12-27 - README and developer guide
 
-Opened the README with the builder’s reason for creating SermonBridge. Kept the audio architecture diagram and moved setup, operating details and test history into linked guides. Checked local links and section anchors. Documentation only.
+Opened the README with the builder’s reason for creating AmenLingo. Kept the audio architecture diagram and moved setup, operating details and test history into linked guides. Checked local links and section anchors. Documentation only.
 
 ### 2026-12-27 - README links
 
@@ -311,3 +311,27 @@ Moved the three quick-start instructions into expandable README sections and rem
 ### 2026-12-27 - Convex Cloud development
 
 Removed the isolated backend launcher and custom Next.js build directory. Documented the local environment file and separate cloud provider settings. Existing local data was left in place. Next.js route generation, 270 tests, both TypeScript checks and lint passed. No cloud deployment or fresh-account setup test.
+
+### 2026-12-27 - Multilingual sermon titles
+
+Prepared sample titles in three languages and added shared title translation for new services. Convex saves translations on the room and guide, including when a guide publishes first. The original remains available for archive matching and missing translations.
+
+All 273 tests, lint and both TypeScript checks passed. Chromium verified language switches in the sample reader, library, guide and related links. Provider tests used simulated responses. No deployment, automatic backfill of older custom titles or live title quality check.
+
+### 2026-12-27 - Landing page audio preview
+
+Added a short interactive preview using bundled AssemblyAI recordings in three languages. The preview follows the service controls on small screens. Local Chromium checks covered layouts from 320 to 1366 px, both themes, playback, switching languages mid-clip, pause, resume, replay and invalid join codes. All 273 tests, both TypeScript checks and lint passed. No deployment or live provider calls.
+
+### 2026-12-27 - Virtual mixer check
+
+Routed a bundled audio clip through an isolated PipeWire virtual mixer and recorded its output at 16 kHz mono. The source and recording both peaked at −4.1 dBFS. This local simulation covered audio routing only. Browser capture, live transcription and physical mixer hardware remain unverified for this setup.
+
+### 2026-12-27 - AmenLingo homepage
+
+Renamed the app and package to AmenLingo. Kept existing storage keys, Supermemory identifiers and service URLs for compatibility. Widened the homepage to 1,200 px, moved the study overview below the hero and removed the headline icon and homepage library links.
+
+All 273 tests, lint and both TypeScript checks passed. Local Chromium checks verified the title, layout and Join shortcut at five widths from 320 to 1440 px. Library remains in the demo navigation. No deployment or live provider tests.
+
+### 2026-12-27 - Hero service links
+
+Replaced the hero sample link with underlined Host and Join links. Demo remains in the header. Local Chromium verified both underlines and the jump to the service code at five widths from 320 to 1440 px. Host opened the host page. Homepage lint passed. No deployment or live service test.

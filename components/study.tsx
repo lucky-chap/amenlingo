@@ -1,3 +1,4 @@
+import { sermonTitle } from "@/lib/sermon-titles"
 import { ConceptMap, Transcript, passageUrl, topicLabel } from "./discover"
 import { useDemoVisibility } from "@/hooks/use-demo-visibility"
 import { useQuery } from "convex/react"
@@ -165,6 +166,7 @@ export function GuideView({
   size,
   share,
 }: StudyProps & { published?: Published; initialLine?: number }) {
+  const title = sermonTitle(room, lang)
   const t = copy[lang]
   const [link, setLink] = useState("")
   const teachings = room.teachings?.map((c) => c[lang] ?? c.en) ?? []
@@ -196,7 +198,7 @@ export function GuideView({
     fr: "Extraits du message",
     es: "Fragmentos del sermón",
   }[lang]
-  const focus = themes.join(" · ") || room.title
+  const focus = themes.join(" · ") || title
   const reference = room.scripture?.pin || refs[0]
   const first = quotes[0]
   const reflection = themes.length
@@ -253,7 +255,11 @@ export function GuideView({
         )
     )
     .map((item) => <ArchiveExcerpt key={item.date} item={item} lang={lang} />)
-  const connection = published?.links[0]
+  const firstLink = published?.links[0]
+  const connection = firstLink && {
+    ...firstLink,
+    title: sermonTitle(firstLink, lang),
+  }
   if (connection)
     sections.push({
       heading: tabs[2],
@@ -276,7 +282,7 @@ export function GuideView({
       : []),
   ]
   const text = [
-    room.title,
+    title,
     ...downloadable.map((s) => [s.heading, ...s.items].join("\n\n")),
   ].join("\n\n")
   const long =
@@ -436,7 +442,7 @@ export function GuideView({
             return (
               <details className="comparison" key={link.id}>
                 <summary>
-                  {link.title}
+                  {sermonTitle(link, lang)}
                   <small>
                     {[...link.shared, topicLabel(link.theme, lang)]
                       .filter(Boolean)
@@ -446,12 +452,12 @@ export function GuideView({
                 <div className="pair">
                   {[
                     {
-                      title: link.title,
+                      title: sermonTitle(link, lang),
                       ...related,
                       quote: related.pair?.then,
                     },
                     {
-                      title: room.title,
+                      title,
                       quote: related.pair?.now,
                       teaching: sections[0].items[0],
                       practice: study?.[3],
@@ -530,7 +536,7 @@ export function GuideView({
           {archiveExcerpts}
           <ConceptMap
             demo={published.demo}
-            title={room.title}
+            title={title}
             topics={published.topics ?? []}
             lang={lang}
           />
@@ -595,7 +601,7 @@ export function GuideView({
                 </button>
               </header>
               <article>
-                <h2>{room.title}</h2>
+                <h2>{title}</h2>
                 {fullStudy}
               </article>
             </dialog>
@@ -623,7 +629,7 @@ export function GuideView({
                   link.preview[lang].thenSequence
                 )}
               >
-                <span>{link.title} ↗</span>
+                <span>{sermonTitle(link, lang)} ↗</span>
               </Link>
             ))}
           </div>

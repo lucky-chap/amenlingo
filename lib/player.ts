@@ -470,7 +470,7 @@ export class Player {
       const translated = clip.translatedAt ?? clip.publishedAt
       const scheduled =
         Date.now() + Math.round((start - ctx.currentTime) * 1000)
-      const name = "sermonbridge-narration"
+      const name = "amenlingo-narration"
       try {
         performance.clearMeasures?.(name)
         performance.measure?.(name, {

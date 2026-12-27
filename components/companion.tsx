@@ -1,3 +1,4 @@
+import { sermonTitle } from "@/lib/sermon-titles"
 import { passageUrl } from "./discover"
 import { useAction } from "convex/react"
 import { api } from "@/convex/_generated/api"
@@ -18,7 +19,7 @@ export function ArchiveExcerpt({
   return (
     <details className="comparison">
       <summary>
-        {item.title}
+        {sermonTitle(item, lang)}
         <small>
           {
             {
@@ -57,7 +58,7 @@ export function Companion({
       roomLinks={links}
       lang={lang}
       tab={tab}
-      title={room.title}
+      title={sermonTitle(room, lang)}
       topic={studyThemes(lines, lang)[0]}
     />
   )
@@ -242,7 +243,7 @@ function Partner({
                         className="text-link"
                         href={passageUrl(link.id, lang, link.sequence)}
                       >
-                        [{link.number}] {link.title}{" "}
+                        [{link.number}] {sermonTitle(link, lang)}{" "}
                         {link.sequence && "#" + link.sequence} ↗
                       </Link>
                     </p>
@@ -271,11 +272,12 @@ function Partner({
                             · [{index + 2}]{" "}
                             {guide ? (
                               <Link href={passageUrl(guide.id, lang)}>
-                                {item.title} ↗
+                                {sermonTitle(guide, lang)} ↗
                               </Link>
                             ) : (
                               <span>
-                                {item.title} — <q lang="en">{item.text}</q>
+                                {sermonTitle(item, lang)} —{" "}
+                                <q lang="en">{item.text}</q>
                               </span>
                             )}
                           </span>

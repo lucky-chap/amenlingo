@@ -1194,3 +1194,48 @@ test("the preaching script links Scripture and all five samples after a simulate
   )
   expect(guide?.links).toHaveLength(5)
 })
+
+test("service titles translate once and persist even if the guide publishes first", async () => {
+  const t = setup()
+  vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "test-account")
+  vi.stubEnv("CLOUDFLARE_API_TOKEN", "test")
+  const request = vi.fn(async (_url: string, init: RequestInit) => {
+    const prompt = JSON.parse(String(init.body)).messages[0].content
+    return Response.json({
+      choices: [
+        {
+          finish_reason: "stop",
+          message: {
+            content: /french/i.test(prompt) ? "Une foi vivante" : "Una fe viva",
+          },
+        },
+      ],
+    })
+  })
+  vi.stubGlobal("fetch", request)
+  try {
+    const host = await t.mutation(create, {
+      title: "Living faith",
+      translateTitle: true,
+    })
+    await t.mutation(end, host)
+    await vi.advanceTimersByTimeAsync(5)
+    await t.finishInProgressScheduledFunctions()
+    const titles = { fr: "Une foi vivante", es: "Una fe viva" }
+    const room = await t.query(watch, { code: host.code })
+    expect(room).toMatchObject({ title: "Living faith", titles })
+    const id = room!.guideId!
+    expect(await t.query(api.study.detail, { id })).toMatchObject({
+      title: "Living faith",
+      titles,
+    })
+    const { page } = await t.query(api.study.library, {
+      paginationOpts: { numItems: 10, cursor: null },
+    })
+    expect(page[0].titles).toEqual(titles)
+    expect(request).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  }
+})
