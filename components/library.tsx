@@ -176,7 +176,12 @@ export default function Library({
                 </h2>
               </Link>
               {!churchId && !g.demo && (
-                <SermonActions lang={lang} guideId={g.id} title={g.title} />
+                <SermonActions
+                  lang={lang}
+                  guideId={g.id}
+                  title={g.title}
+                  writing={g.writing}
+                />
               )}
             </div>
           ))}

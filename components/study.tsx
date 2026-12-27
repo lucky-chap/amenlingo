@@ -341,9 +341,9 @@ export function GuideView({
                 es: "Preparando la guía en segundo plano. Puedes volver más tarde.",
               }[lang]
             : {
-                en: "Study writing unavailable. Read the source material below.",
-                fr: "Rédaction indisponible. Lisez les extraits ci-dessous.",
-                es: "Redacción no disponible. Lee los fragmentos.",
+                en: "The English study couldn’t be generated. You can still read the sermon excerpts.",
+                fr: "La génération de l’étude en français a échoué. Vous pouvez toujours lire les extraits de la prédication.",
+                es: "No se pudo generar el estudio en español. Aún puedes leer los fragmentos del sermón.",
               }[lang]}
         </p>
       )}

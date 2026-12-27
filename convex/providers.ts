@@ -72,6 +72,14 @@ export function workersConfigured() {
 export async function workersChat(
   body: {
     max_tokens: number
+    response_format?: {
+      type: "json_schema"
+      json_schema: {
+        name: string
+        strict: boolean
+        schema: Record<string, unknown>
+      }
+    }
     messages: { role: "system" | "user"; content: string }[]
   },
   timeoutMs = 12000

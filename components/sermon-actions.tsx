@@ -9,10 +9,12 @@ import { serviceError, type Language } from "@/lib/service"
 export function SermonActions({
   guideId,
   title,
+  writing,
   lang = "en",
 }: {
   guideId: Id<"guides">
   title: string
+  writing?: string
   lang?: Language
 }) {
   const t = {
@@ -58,6 +60,8 @@ export function SermonActions({
   if (!mode)
     return (
       <div className="actions">
+        {writing === "pending" && <span role="status">Writing study…</span>}
+        {writing === "partial" && <RetryStudy guideId={guideId} />}
         <button className="text-link" onClick={() => setMode("rename")}>
           {t.rename}
         </button>
@@ -125,5 +129,38 @@ export function SermonActions({
       </div>
       {error && <p role="alert">{error}</p>}
     </form>
+  )
+}
+
+function RetryStudy({ guideId }: { guideId: Id<"guides"> }) {
+  const retry = useMutation(api.rooms.retryStudy)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+
+  async function retryMissingLanguages() {
+    setBusy(true)
+    setError("")
+    try {
+      await retry({ guideId })
+    } catch (err) {
+      setError(
+        serviceError(err, "Couldn’t restart the study. Please try again.")
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <button
+        className="text-link"
+        disabled={busy}
+        onClick={retryMissingLanguages}
+      >
+        Retry study
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </>
   )
 }

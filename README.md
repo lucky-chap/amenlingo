@@ -1,6 +1,6 @@
 # AmenLingo
 
-**[View Video Demo](https://www.youtube.com/watch?v=YOUR_VIDEO_ID)** · **[Live App](https://sermon-bridge-seven.vercel.app/)**
+**[View Video Demo](https://www.youtube.com/watch?v=YOUR_VIDEO_ID)** · **[Live App](https://amenlingo.vercel.app/)**
 
 My pastor once went to preach in a community where the people he’d come to meet didn’t understand English. We couldn’t find an interpreter. That day, he couldn’t preach to them and only the English-speaking congregants understood him.
 
@@ -12,11 +12,19 @@ I built AmenLingo so someone in that congregation could take out their phone, ch
 
 The pastor speaks in English. You scan a QR code, put on your headphones and choose English, French or Spanish. You can listen, read live captions or do both. No listener account is needed.
 
-When the pastor says “Mark chapter two, verse five,” you can open the passage right there. After church, search for the part you remember, read it in context and see how it connects to last Sunday’s message.
+When the pastor says “Mark chapter two, verse five,” tap to read the passage. After church, open the study guide for discussion questions and a practice for the week. Use **Ask AI** to ask how the message connects to last Sunday’s sermon, then check the cited passages.
 
-**Try it.** Play the short preview on the home page and switch languages to hear the same line in another voice. Then sign in, enable demo sermons on Overview and search Library for _faith_ and open **Connections** to compare two Sundays side by side.
+**Try it.** Play the home page preview and switch languages mid-sermon. Then sign in, enable demo sermons on **Overview** and search the **Library** for _faith_. Open **Connections** to compare two Sundays side by side.
 
 **Before hosting**, get permission. Live services automatically publish a public guide with the transcript and available translations. AI can make mistakes. Check important wording against the original.
+
+## How we used the Build Break partners
+
+- **Convex** delivers live captions and translated audio to everyone on the same channel. After church, you can search the transcripts in all three languages.
+- **WorkOS** lets hosts sign in to manage services and keep private notes while listeners join with a QR code.
+- **AssemblyAI** transcribes the pastor’s English live. Once Cloudflare Workers AI translates each line, AssemblyAI reads it aloud in French and Spanish.
+- **Supermemory** helps listeners find related teachings in earlier sermons, even when the pastor uses different words.
+- **Sentry**, when enabled, helps us trace microphone, caption and playback failures without sending sermon text or room codes.
 
 ## Quick navigation
 
@@ -145,6 +153,10 @@ Set these in the same deployment’s **Environment Variables** panel. Live funct
 Hosts use [WorkOS AuthKit](https://workos.com/docs/authkit/nextjs). Listeners, the sample and published guides remain public. Each account has its own dashboard at `/host`, creation form at `/host/new` and private service history and notes at `/host/archive`. A signed-in user can publish. There is no church membership restriction.
 
 **Library** is the English host view of published sermons. **My archive** keeps private notes alongside past services. Share the read-only church page from Overview for visitors to browse in English, French or Spanish. Demo sermons start off. Enable them on Overview to include them in the same list and search on both pages across devices.
+
+For each language, AmenLingo asks Workers AI for a study with five required fields using JSON Schema. It checks every section before saving and retries missing languages once using a numbered list.
+
+If a study is incomplete, open **Host → Library** and select **Retry study** on the sermon. Only the owner can restart writing. AmenLingo keeps completed languages and the original transcript available on the same link.
 
 On first use, enter your church name. Each host account has one name. Listeners see it when joining, and it appears in the public library and study guide. Choose **Edit name** on the dashboard to change it for future services. Names are supplied by hosts and are not verified.
 

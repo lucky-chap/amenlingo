@@ -626,6 +626,17 @@ test("guides survive automatic expiry and link earlier shared references without
   ])
   expect(await t.query(api.study.detail, { id: "bad" })).toBeNull()
 })
+function studyJson([
+  teaching,
+  reasoning,
+  example,
+  practice,
+  discussion,
+]: string[]) {
+  // Field order is not significant in JSON.
+  return JSON.stringify({ discussion, practice, example, reasoning, teaching })
+}
+
 test("background study writing reads the transcript, retains all sections and survives provider errors", async () => {
   vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "test-account")
   vi.stubEnv("CLOUDFLARE_API_TOKEN", "test")
@@ -644,7 +655,7 @@ test("background study writing reads the transcript, retains all sections and su
           message: {
             content: body.messages[0].content.includes("French")
               ? "invalid"
-              : JSON.stringify(parts),
+              : studyJson(parts),
           },
         },
       ],
@@ -676,11 +687,138 @@ test("background study writing reads the transcript, retains all sections and su
         question: "Topic?",
       })
     ).toBeTruthy()
+    expect(page[0].writing).toBe("partial")
+    const guideId = page[0].id
+    const replacement = ["New", "Details", "Passage", "Action", "Questions"]
+    const recovered = vi.fn(async () =>
+      Response.json({
+        choices: [{ message: { content: studyJson(replacement) } }],
+      })
+    )
+    vi.stubGlobal("fetch", recovered)
+    await t.mutation(api.rooms.retryStudy, { guideId })
+    await t.mutation(api.rooms.retryStudy, { guideId })
+    expect((await t.query(api.study.detail, { id: guideId }))?.writing).toBe(
+      "pending"
+    )
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    await t.mutation(api.rooms.retryStudy, { guideId })
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(recovered).toHaveBeenCalledTimes(1)
+    expect(await t.query(api.study.detail, { id: guideId })).toMatchObject({
+      writing: "ready",
+      study: { en: parts, fr: replacement, es: parts },
+    })
   } finally {
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
   }
 })
+
+test("internal recovery rebuilds an entirely missing study from the original transcript", async () => {
+  vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "test-account")
+  vi.stubEnv("CLOUDFLARE_API_TOKEN", "test")
+  const parts = ["Teaching", "Reasoning", "Example", "Action", "Questions"]
+  let offline = true
+  const requests: string[] = []
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)).messages[1].content)
+    if (offline) return new Response(null, { status: 503 })
+    return Response.json({
+      choices: [{ message: { content: studyJson(parts) } }],
+    })
+  })
+  try {
+    const t = await setup()
+    const host = await t.mutation(create, { title: "Test" })
+    await t.mutation(publish, {
+      ...host,
+      en: "Test line",
+      fr: "Test",
+      es: "Test",
+    })
+    await t.mutation(end, host)
+    const guideId = (await t.query(watch, { code: host.code }))!.guideId!
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    const failed = await t.query(api.study.detail, { id: guideId })
+    expect(failed?.writing).toBe("partial")
+    expect(failed?.study).toBeUndefined()
+    expect(requests).toHaveLength(6)
+    offline = false
+    await t.mutation(internal.rooms.recoverStudy, { guideId })
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(requests).toHaveLength(9)
+    expect(requests.every((text) => text.includes("Test line"))).toBe(true)
+    expect(await t.query(api.study.detail, { id: guideId })).toMatchObject({
+      writing: "ready",
+      study: { en: parts, fr: parts, es: parts },
+    })
+  } finally {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  }
+})
+
+test.each(["length", "unsupported schema", "invalid fields"])(
+  "study writing retries only the affected language after %s",
+  async (failure) => {
+    vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "test-account")
+    vi.stubEnv("CLOUDFLARE_API_TOKEN", "test")
+    const parts = ["Teaching", "Reasoning", "Example", "Action", "Questions"]
+    const prompts: string[] = []
+    vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body))
+      const prompt = body.messages[0].content
+      prompts.push(prompt)
+      const concise = prompt.includes("five lines")
+      if (!!body.response_format === concise)
+        throw new Error("Unexpected schema mode")
+      const rejected = prompt.includes("French") && !concise
+      if (rejected && failure === "unsupported schema")
+        return new Response(null, { status: 400 })
+      const truncated = rejected && failure === "length"
+      return Response.json({
+        choices: [
+          {
+            finish_reason: truncated ? "length" : "stop",
+            message: {
+              content: truncated
+                ? '{"teaching":"Incomplete'
+                : rejected
+                  ? JSON.stringify({ teaching: "Only one field" })
+                  : concise
+                    ? parts.map((part, i) => i + 1 + ". " + part).join("\n")
+                    : studyJson(parts),
+            },
+          },
+        ],
+      })
+    })
+    try {
+      const t = await setup()
+      const host = await t.mutation(create, { title: "Test" })
+      await t.mutation(publish, {
+        ...host,
+        en: "Example",
+        fr: "Test",
+        es: "Test",
+      })
+      await t.mutation(end, host)
+      await t.finishAllScheduledFunctions(vi.runAllTimers)
+      const { page } = await t.query(api.study.library, {
+        paginationOpts: { numItems: 1, cursor: null },
+      })
+      const result = await t.query(api.study.detail, { id: page[0].id })
+      expect(prompts).toHaveLength(4)
+      expect(prompts[3]).toContain("five lines")
+      expect(result?.writing).toBe("ready")
+      expect(result?.study).toEqual({ en: parts, fr: parts, es: parts })
+    } finally {
+      vi.unstubAllGlobals()
+      vi.unstubAllEnvs()
+    }
+  }
+)
 
 test("connections compare the earlier study and practice without copying captions into the preview", async () => {
   const t = await setup()
@@ -871,7 +1009,7 @@ test("a durable guide includes unsampled evidence and indexes every language in 
       choices: [
         {
           message: {
-            content: JSON.stringify([
+            content: studyJson([
               "Point",
               "Reason",
               "Example",
@@ -1512,6 +1650,9 @@ test("same-name churches have separate libraries, search and owner-only sermon c
   for (const outsider of [guest, bob]) {
     await expect(
       outsider.mutation(api.rooms.renameSermon, { guideId, title: "Bad" })
+    ).rejects.toThrow()
+    await expect(
+      outsider.mutation(api.rooms.retryStudy, { guideId })
     ).rejects.toThrow()
     await expect(
       outsider.mutation(api.rooms.deleteSermon, { guideId })

@@ -862,6 +862,36 @@ async function ownedSermon(ctx: MutationCtx, guideId: Doc<"guides">["_id"]) {
   return { record, guide, room }
 }
 
+async function restartStudy(ctx: MutationCtx, guide: Doc<"guides">) {
+  if (guide.demo || guide.writing !== "partial") return null
+  if (!workersConfigured())
+    throw new ConvexError("Study writing needs Workers AI configured.")
+  if (!(await limiter.limit(ctx, "writing")).ok)
+    throw new ConvexError("Please wait a few minutes before retrying.")
+  await ctx.db.patch("guides", guide._id, { writing: "pending" })
+  await start(ctx, internal.study.prepareGuide, { guideId: guide._id })
+  return null
+}
+
+export const retryStudy = mutation({
+  args: { guideId: v.id("guides") },
+  returns: v.null(),
+  handler: async (ctx, { guideId }) => {
+    const { guide } = await ownedSermon(ctx, guideId)
+    return restartStudy(ctx, guide)
+  },
+})
+
+// Allow operators to recover one interrupted guide without a host session.
+export const recoverStudy = internalMutation({
+  args: { guideId: v.id("guides") },
+  returns: v.null(),
+  handler: async (ctx, { guideId }) => {
+    const guide = await ctx.db.get("guides", guideId)
+    return guide ? restartStudy(ctx, guide) : null
+  },
+})
+
 export const renameSermon = mutation({
   args: { guideId: v.id("guides"), title: v.string() },
   returns: v.null(),

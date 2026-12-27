@@ -2,6 +2,10 @@
 
 ## 2026-12-27
 
+- Request five named study fields with JSON Schema and validate them before saving. Retry missing languages with five numbered sections, retaining support for complete arrays with extra trailing punctuation on retry. Let the sermon owner retry an incomplete study from **Host → Library** without replacing completed languages or changing the public link.
+- Verified recovery of a failed guide on the live site using Convex development. All three languages displayed their studies on the original link.
+- Explain how each Build Break partner helps hosts and listeners before the README navigation.
+
 - Add Hear everything and Follow live to French and Spanish AI speech. Adjust speed independently on each phone and show skipped turns in Follow live. Add README navigation and a listening mode comparison.
 
 - Recover missed French and Spanish turns and matching captions beyond the 24-turn window in an open player. Keep translated audio through the service and a configurable grace period. Retry temporary translation failures once and ignore stale results.

@@ -8,20 +8,20 @@
 - **Frontend:** Vercel
 - **Convex deployment:** https://glad-civet-826.convex.cloud
 - **Components:** @convex-dev/rate-limiter, @convex-dev/workflow
-- **Partner stack:** convex, assemblyai, sentry, supermemory, workos
+- **Partner stack:** convex, workos, assemblyai, supermemory, sentry
 - **Convex features:** schema, tables, indexes, queries, mutations, actions, file storage, realtime queries, scheduled functions, full-text search, registered components
 - **Auth:** WorkOS
 - **AI models:** assemblyai-stt-3-7-realtime, assemblyai-tts-1-1, granite-4.0-h-micro (optional Cloudflare Workers AI)
 - **Started:** 2026-12-23T10:40:50Z
-- **Last updated:** 2026-12-27T20:08:53Z
+- **Last updated:** 2026-12-27T21:34:06Z
 
 ## Partner evidence
 
-- **Convex:** Interpreter invites and expiring assignments, room-scoped glossaries, full transcripts, indexed passage search, durable guide writing and anonymous listener heartbeats use Convex. Realtime rooms and channel subscriptions share captions and ordered clips. Mutations store MP3 or WAV files and metadata together. Scheduled functions expire audio and rooms. Rate limiting covers creation, publishing and provider use (`convex/rooms.ts`, `convex/audio.ts`, `convex/study.ts`, `convex/access.ts`, `convex/convex.config.ts`).
-- **AssemblyAI:** When configured, the host streams PCM using a temporary token and the server synthesizes translated turns. Token issuance worked in cloud development. Transcription and synthesis tests used simulated responses (`lib/live-mic.ts`, `convex/providers.ts`, `convex/speech.ts`).
-- **Sentry:** We used the Sentry browser SDK to report microphone, upload, caption, playback and page errors when a DSN is configured. A simulated request confirmed that the event included the screen and error category without sermon text or a room code. The local DSN passed a simulated delivery check. Live delivery remains unverified (`lib/report.ts`, `lib/live-mic.ts`, `lib/original-uploads.ts`, `components/publisher.tsx`, `lib/player.ts`, `app/error.tsx`).
-- **Supermemory:** A direct live search retrieved all five public demo adaptations in a separate namespace. Scheduled multilingual uploads use simulated provider responses in tests (`convex/study.ts`, `tests/rooms.test.ts`).
+- **Convex:** Interpreter invites and expiring assignments, room-scoped glossaries, full transcripts, indexed passage search, durable guide writing with owner controls and internal recovery and anonymous listener heartbeats use Convex. Realtime rooms and channel subscriptions share captions and ordered clips. Mutations store MP3 or WAV files and metadata together. Scheduled functions expire audio and rooms. Rate limiting covers creation, publishing and provider use (`convex/rooms.ts`, `convex/audio.ts`, `convex/study.ts`, `convex/access.ts`, `convex/convex.config.ts`).
 - **WorkOS:** AuthKit handles host sign-in and registration with a Next.js proxy and callback. Convex checks host ownership and restricts private notes (`proxy.ts`, `app/callback/route.ts`, `convex/auth.config.ts`, `convex/access.ts`). Development is connected. Both hosted forms opened, and signed-in access remains unverified.
+- **AssemblyAI:** When configured, the host streams PCM using a temporary token and the server synthesizes translated turns. Token issuance worked in cloud development. Transcription and synthesis tests used simulated responses (`lib/live-mic.ts`, `convex/providers.ts`, `convex/speech.ts`).
+- **Supermemory:** A direct live search retrieved all five public demo adaptations in a separate namespace. Scheduled multilingual uploads use simulated provider responses in tests (`convex/study.ts`, `tests/rooms.test.ts`).
+- **Sentry:** We used the Sentry browser SDK to report microphone, upload, caption, playback and page errors when a DSN is configured. A simulated request confirmed that the event included the screen and error category without sermon text or a room code. The local DSN passed a simulated delivery check. Live delivery remains unverified (`lib/report.ts`, `lib/live-mic.ts`, `lib/original-uploads.ts`, `components/publisher.tsx`, `lib/player.ts`, `app/error.tsx`).
 
 ## Log
 
@@ -435,3 +435,13 @@ No live sermon was deleted. Two signed-in accounts and live provider retrieval r
 
 - Next.js loaded the local browser DSN. With network requests mocked in Node, the Sentry SDK targeted the configured project and included the host and microphone tags without the test room code.
 - No event reached Sentry during this simulation. Production configuration and live receipt remain unverified.
+
+### 2026-12-27 - working tree
+
+- Added a short Build Break partner overview to the README. Study writing retries missing languages with numbered sections and records failure categories without sermon text. Owners can retry an incomplete study in Library (`convex/study.ts`, `convex/rooms.ts`, `components/sermon-actions.tsx`).
+- Live workflow metadata showed two unsuccessful attempts after the transcript was read. The original cause was not logged. With synthetic input, live Workers AI returned malformed JSON on a short prompt and five numbered sections in each language on the alternative prompt.
+- Simulated partial and total failures, recovery and owner checks. Chromium with mocked data verified retry and public visibility at 320 and 1200 pixels. All 296 tests, both type checks and lint passed. The local webpack build passed outside the sandbox after two TypeScript configuration parsing errors.
+- Synced the backend to Convex development, which serves the public site. Used internal recovery on one failed guide. The live workflow saved English and Spanish first, then recovered French on retry. The public query returned five sections per language. Mobile Chromium showed all three studies on the existing live link without the warning.
+- Added JSON Schema for five required study fields and validation before saving. Kept the numbered retry independent of schema support. Live Granite returned the requested fields with a synthetic prompt that omitted the field names. The actual study action with live Workers AI and isolated Convex test storage saved all five sections in English, French and Spanish on its first attempt. No test guide was published (`lib/study-writing.ts`, `convex/providers.ts`, `convex/study.ts`).
+- Simulated unsupported schemas, malformed fields and truncated output. Fixed rejection of out-of-order numbered lines. All 301 tests, lint and both type checks passed. Synced the schema change to Convex development. The live translation request is unchanged.
+- Convex production and the Vercel frontend were unchanged. The Library retry control still needs a frontend release. Provider failures can still interrupt writing.
