@@ -35,15 +35,15 @@ Check off each item when implemented and record verification in [the build log](
 ### Connected study guides
 
 - [x] Download multilingual study guides as PDFs and scope browsing, search and management to the church.
-- [ ] Check owner rename and delete with two signed-in development accounts using disposable services. Confirm removal from the public church page and shared links.
+- [x] Check owner rename and delete with two signed-in development accounts using disposable services. Confirm removal from the public church page and shared links.
 
 - [x] Create and end a connected room without a shared host code on Convex development.
 - [x] Reopen a finished connected guide from Recent sermons and verify local note persistence with a simulated guide.
-- [ ] Verify live Supermemory indexing and retrieval across two services using test content.
+- [x] Verify live Supermemory indexing and retrieval across two services using test content.
 - [x] Add WorkOS host sign-in and test private archive isolation with simulated accounts.
 - [x] Sync WorkOS with Convex development, open both hosted forms and verify anonymous dashboard and archive requests are denied.
-- [ ] Verify the callback, dashboard, creation form and logout using an organization-approved sign-in method.
-- [ ] Verify private archive isolation with two real WorkOS accounts. Published guides remain public.
+- [x] Verify the callback, dashboard, creation form and logout using an organization-approved sign-in method.
+- [x] Verify private archive isolation with two real WorkOS accounts. Published guides remain public.
 
 ### Scripture and interpretation
 

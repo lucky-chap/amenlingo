@@ -2,9 +2,9 @@
 
 - **Project:** AmenLingo
 - **Event:** Build Break
-- **What it does:** Shares captions, the original English microphone and AI-spoken French and Spanish translations with listeners who join by code, link or QR.
-- **Live app:** https://sermon-bridge-seven.vercel.app
-- **Repo:** https://github.com/lucky-chap/sermon-bridge
+- **What it does:** Congregants scan a QR code to follow a live English sermon on their phones with captions and audio in English, French or Spanish.
+- **Live app:** https://amenlingo.vercel.app
+- **Repo:** https://github.com/lucky-chap/amenlingo
 - **Frontend:** Vercel
 - **Convex deployment:** https://glad-civet-826.convex.cloud
 - **Components:** @convex-dev/rate-limiter, @convex-dev/workflow
@@ -13,13 +13,13 @@
 - **Auth:** WorkOS
 - **AI models:** assemblyai-stt-3-7-realtime, assemblyai-tts-1-1, granite-4.0-h-micro (optional Cloudflare Workers AI)
 - **Started:** 2026-12-23T10:40:50Z
-- **Last updated:** 2026-12-27T10:37:37Z
+- **Last updated:** 2026-12-27T20:08:53Z
 
 ## Partner evidence
 
 - **Convex:** Interpreter invites and expiring assignments, room-scoped glossaries, full transcripts, indexed passage search, durable guide writing and anonymous listener heartbeats use Convex. Realtime rooms and channel subscriptions share captions and ordered clips. Mutations store MP3 or WAV files and metadata together. Scheduled functions expire audio and rooms. Rate limiting covers creation, publishing and provider use (`convex/rooms.ts`, `convex/audio.ts`, `convex/study.ts`, `convex/access.ts`, `convex/convex.config.ts`).
 - **AssemblyAI:** When configured, the host streams PCM using a temporary token and the server synthesizes translated turns. Token issuance worked in cloud development. Transcription and synthesis tests used simulated responses (`lib/live-mic.ts`, `convex/providers.ts`, `convex/speech.ts`).
-- **Sentry:** Optional browser events report a screen and a fixed issue category. Live delivery remains untested (`lib/report.ts`, `app/error.tsx`, `components/publisher.tsx`).
+- **Sentry:** We used the Sentry browser SDK to report microphone, upload, caption, playback and page errors when a DSN is configured. A simulated request confirmed that the event included the screen and error category without sermon text or a room code. The local DSN passed a simulated delivery check. Live delivery remains unverified (`lib/report.ts`, `lib/live-mic.ts`, `lib/original-uploads.ts`, `components/publisher.tsx`, `lib/player.ts`, `app/error.tsx`).
 - **Supermemory:** A direct live search retrieved all five public demo adaptations in a separate namespace. Scheduled multilingual uploads use simulated provider responses in tests (`convex/study.ts`, `tests/rooms.test.ts`).
 - **WorkOS:** AuthKit handles host sign-in and registration with a Next.js proxy and callback. Convex checks host ownership and restricts private notes (`proxy.ts`, `app/callback/route.ts`, `convex/auth.config.ts`, `convex/access.ts`). Development is connected. Both hosted forms opened, and signed-in access remains unverified.
 
@@ -425,3 +425,13 @@ No live sermon was deleted. Two signed-in accounts and live provider retrieval r
 - Simulated queue changes, multipart playback and the return to normal speed. A synthetic 200 Hz tone stayed within 2 Hz at three sample rates. Chromium with mocked subscriptions checked the controls at 320 pixels across French, Spanish and English. Verified 17 README section and file links.
 - Set the simulated service clock before test setup to avoid moving the rate limiter’s clock backward. All 294 tests, type checks and lint passed. The local webpack build passed on retry after an intermittent TypeScript configuration parsing error.
 - No deployment or live provider test. Real phone latency, speech quality and bilingual comprehension at up to 1.10× and 1.15× still need rehearsal.
+
+### 2026-12-27 - working tree
+
+- Ran the Sentry browser SDK in Node with a mock transport endpoint. The microphone event included the host screen and issue category, with no room code or sermon text (`lib/report.ts`). Production configuration and live receipt remain unverified.
+- Measured the bundled MP3s with ffprobe. The longest language track totals 161 seconds for the default demo and 41 seconds for the short sample, rounded up. These totals exclude loading and interaction time (`app/demo/page.tsx`, `public/demo-audio/`).
+
+### 2026-12-27 - Local Sentry configuration
+
+- Next.js loaded the local browser DSN. With network requests mocked in Node, the Sentry SDK targeted the configured project and included the host and microphone tags without the test room code.
+- No event reached Sentry during this simulation. Production configuration and live receipt remain unverified.
