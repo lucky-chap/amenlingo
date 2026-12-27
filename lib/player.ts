@@ -1,7 +1,7 @@
 import type { FunctionReturnType } from "convex/server"
 import type { api } from "../convex/_generated/api"
 import type { Language } from "./service"
-import { trimPauses } from "./catch-up"
+import { catchUpRate, compressSpeech, type ListeningMode } from "./catch-up"
 import { report } from "./report"
 
 export type Clips = FunctionReturnType<typeof api.audio.channel>
@@ -17,12 +17,17 @@ type Download = {
 type Source = {
   node: AudioBufferSourceNode
   sequence: number
+  speed: number
   at: number
   start: number
   end: number
 }
 type Mode = "off" | "paused" | "playing" | "buffering" | "blocked"
 export type Playback = {
+  listening: ListeningMode
+  speed: number
+  skipped: number
+  recovery?: { lang: Language; after: number }
   settledThrough?: number
   interpreting?: boolean
   turn?: number
@@ -39,11 +44,26 @@ export function nextClip(clips: Clips, cursor: number | undefined) {
   return { clip, gap }
 }
 
+// Overlap recovery pages by half a window so prefetch can cross page
+// boundaries without opening a new subscription on every completed turn.
+export function recoveryPage(
+  lang: Language,
+  latest: Clips | undefined,
+  recovery: Playback["recovery"],
+  firstTurn: number
+) {
+  if (lang === "en" || !latest?.length) return
+  const after = recovery?.lang === lang ? recovery.after : firstTurn - 1
+  if (after >= 0 && latest[0].sequence > after + 1)
+    return Math.floor(after / 12) * 12
+}
+
 // Schedule at most two sources. For one-second microphone clips we can
 // also download a third clip while the previous two are playing or loading.
 export class Player {
   private lang?: Language
   private clips: Clips = []
+  private joinedEmpty = false
   private context?: AudioContext
   private liveSource?: MediaStreamAudioSourceNode
   private liveId?: string
@@ -59,7 +79,17 @@ export class Player {
   private gapAfter?: number
   private blocked = false
   private clock?: number
-  private state: Playback = { mode: "off", delay: 0, gap: false }
+  private feed: Clips = []
+  private listening: ListeningMode = "everything"
+  private skipped = 0
+  private state: Playback = {
+    listening: "everything",
+    speed: 1,
+    skipped: 0,
+    mode: "off",
+    delay: 0,
+    gap: false,
+  }
   private listeners = new Set<() => void>()
   subscribe = (listener: () => void) => {
     this.listeners.add(listener)
@@ -69,12 +99,21 @@ export class Player {
   }
   snapshot = () => this.state
 
+  setListening = (mode: ListeningMode) => {
+    if (this.listening === mode) return
+    this.listening = mode
+    this.skipped = 0
+    this.pump()
+  }
+
   update(
     lang: Language,
     clips: Clips | undefined,
     firstTurn = 0,
-    liveId?: string
+    liveId?: string,
+    feed = clips
   ) {
+    this.feed = feed ?? []
     if (this.lang !== lang || this.liveId !== liveId) {
       this.liveId = liveId
       this.clear()
@@ -100,6 +139,8 @@ export class Player {
       this.cursor = last.sequence - 1
       this.gapAfter = undefined
     }
+    // Joining an empty room establishes a position even before turn one.
+    this.joinedEmpty = lang !== "en" && clips?.length === 0
     this.clips = clips ?? []
     this.pump()
   }
@@ -139,6 +180,7 @@ export class Player {
   }
 
   private clear() {
+    this.skipped = 0
     this.liveSource?.disconnect()
     this.liveSource = undefined
     for (const { controller } of this.downloads) controller.abort()
@@ -192,9 +234,10 @@ export class Player {
     this.display()
   }
 
-  live = () => {
+  live = (feed = this.clips) => {
     if (this.liveId || this.liveSource) return this.play()
-    const latest = this.clips.at(-1)?.sequence
+    this.clips = feed
+    const latest = feed.at(-1)?.sequence
     if (
       this.sources[0]?.sequence !== latest &&
       !(this.part && this.cursor !== undefined && this.cursor + 1 === latest)
@@ -230,7 +273,10 @@ export class Player {
       : (this.downloads[0]?.clip ?? nextClip(this.clips, this.cursor)?.clip)
     const at =
       current && context
-        ? current.at + Math.max(0, context.currentTime - current.start) * 1000
+        ? current.at +
+          Math.max(0, context.currentTime - current.start) *
+            current.speed *
+            1000
         : next?.capturedAt
     const delay =
       at && context ? Math.max(0, Math.round((Date.now() - at) / 1000)) : 0
@@ -243,7 +289,20 @@ export class Player {
           (this.part || this.downloads[0]?.index ? next?.sequence : undefined))
     const settledThrough =
       !current && !this.downloads.length && !this.part ? this.cursor : undefined
+    // The scheduling cursor can already include two unplayed turns.
+    const pending = current?.sequence ?? this.downloads[0]?.clip.sequence
+    const after = pending === undefined ? this.cursor : pending - 1
+    const recovery =
+      this.lang && this.lang !== "en" && !interpreting && after !== undefined
+        ? { lang: this.lang, after }
+        : undefined
+    const speed = current?.speed ?? 1
     if (
+      this.state.speed === speed &&
+      this.state.listening === this.listening &&
+      this.state.skipped === this.skipped &&
+      this.state.recovery?.lang === recovery?.lang &&
+      this.state.recovery?.after === recovery?.after &&
       this.state.settledThrough === settledThrough &&
       !!this.state.interpreting === interpreting &&
       this.state.turn === turn &&
@@ -253,6 +312,10 @@ export class Player {
     )
       return
     this.state = {
+      speed,
+      listening: this.listening,
+      skipped: this.skipped,
+      recovery,
       settledThrough,
       interpreting,
       turn,
@@ -282,6 +345,12 @@ export class Player {
     )
       return this.display()
 
+    if (this.joinedEmpty && this.cursor === undefined)
+      this.cursor = Math.max(
+        this.completedTranslation,
+        this.played[this.lang] ?? 0
+      )
+
     // Completion order is independent of playback order. Only consume the head.
     while (this.sources.length < 2 && this.downloads[0]?.buffer !== undefined) {
       const download = this.downloads.shift()!
@@ -305,6 +374,26 @@ export class Player {
       // Downloads may overlap. Only the head of the queue can start playback.
       const next = nextClip(this.clips, this.cursor)
       if (!next) break
+      // Never interrupt a source, a download or an unfinished multipart turn.
+      // Compare capture times so a quiet room cannot trigger a jump.
+      if (
+        this.listening === "live" &&
+        this.lang !== "en" &&
+        !this.part &&
+        this.cursor !== undefined
+      ) {
+        const target = this.feed.findLast((c) => c.status === "ready")
+        if (
+          target &&
+          target.sequence > next.clip.sequence &&
+          target.capturedAt - next.clip.capturedAt > 30000
+        ) {
+          this.skipped += target.sequence - next.clip.sequence
+          this.cursor = target.sequence - 1
+          this.clips = this.feed
+          continue
+        }
+      }
       const { clip, gap } = next
       // Pin the first observed turn even if the provider is still working on it.
       if (this.cursor === undefined)
@@ -351,14 +440,15 @@ export class Player {
   private async load(
     ctx: AudioContext,
     download: Download,
-    url?: string | null
-  ) {
+    url?: string | null,
+    retryOffline = true
+  ): Promise<void> {
     const { controller } = download
     // Translated WAVs cover an entire spoken turn, English clips at most one second.
-    const timeout = window.setTimeout(
-      () => controller.abort(),
-      this.lang === "en" ? 10000 : 25000
-    )
+    const translated = this.lang !== "en"
+    const startTimeout = () =>
+      window.setTimeout(() => controller.abort(), translated ? 25000 : 10000)
+    let timeout = translated ? undefined : startTimeout()
     try {
       const inline = download.clip.inlineMp3
       if (inline) {
@@ -372,8 +462,8 @@ export class Player {
         }
       }
       if (!url) throw new Error()
-      // Preserve the queued position through a brief device outage. The
-      // existing download timeout and language switches cancel this wait.
+      // Offline time does not consume the translated download budget.
+      // Closing or switching channels still cancels the wait.
       const signal = controller.signal
       if (globalThis.navigator?.onLine === false && !signal.aborted) {
         await new Promise<void>((resolve) => {
@@ -387,6 +477,7 @@ export class Player {
         })
       }
       if (signal.aborted) throw new Error()
+      if (translated) timeout = startTimeout()
       const response = await fetch(url, {
         signal: controller.signal,
         credentials: "omit",
@@ -395,6 +486,17 @@ export class Player {
       download.buffer = await ctx.decodeAudioData(await response.arrayBuffer())
       download.decoded = Date.now()
     } catch {
+      // A connection can drop after fetch starts. Keep the same queue entry
+      // and retry once on reconnect, unless the listener cancelled it.
+      if (
+        translated &&
+        retryOffline &&
+        !controller.signal.aborted &&
+        globalThis.navigator?.onLine === false
+      ) {
+        clearTimeout(timeout)
+        return this.load(ctx, download, url, false)
+      }
       download.buffer = null
     } finally {
       clearTimeout(timeout)
@@ -410,20 +512,26 @@ export class Player {
       final && this.intro?.sequence === clip.sequence ? this.intro.duration : 0
     const offset = index && clip.parts ? 1 + (index - 1) * 3 : skip
     const at = clip.capturedAt + offset * 1000
+    const backlog = (this.feed.at(-1)?.capturedAt ?? at) - at
+    let speed = 1
     if (
       this.lang !== "en" &&
       (final || !clip.inlineMp3) &&
       buffer.numberOfChannels === 1 &&
-      Date.now() - clip.capturedAt > 6000 &&
-      (this.clips.at(-1)?.sequence ?? 0) > clip.sequence
+      backlog > 6000
     ) {
       const remaining = buffer
         .getChannelData(0)
         .subarray(Math.round(skip * buffer.sampleRate))
-      const samples = trimPauses(remaining, buffer.sampleRate)
+      const samples = compressSpeech(
+        remaining,
+        buffer.sampleRate,
+        catchUpRate(this.listening, backlog)
+      )
       if (samples.length < remaining.length) {
+        speed = remaining.length / samples.length
         buffer = ctx.createBuffer(1, samples.length, buffer.sampleRate)
-        buffer.copyToChannel(samples, 0)
+        buffer.getChannelData(0).set(samples)
         skip = 0
       }
     }
@@ -462,6 +570,7 @@ export class Player {
       node,
       start,
       end: start + duration,
+      speed,
       sequence: clip.sequence,
       at,
     })

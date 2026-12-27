@@ -2,6 +2,10 @@
 
 ## 2026-12-27
 
+- Add Hear everything and Follow live to French and Spanish AI speech. Adjust speed independently on each phone and show skipped turns in Follow live. Add README navigation and a listening mode comparison.
+
+- Recover missed French and Spanish turns and matching captions beyond the 24-turn window in an open player. Keep translated audio through the service and a configurable grace period. Retry temporary translation failures once and ignore stale results.
+
 - Document the original Convex audio path, the move to LiveKit for English, and proposed improvements for listeners who fall behind.
 
 - Wait for final microphone turns and queued caption sends on shutdown. Finish accepted French and Spanish audio jobs and keep the listener player open during catch-up. Update guide excerpts with late translations.

@@ -18,6 +18,40 @@ When the pastor says “Mark chapter two, verse five,” you can open the passag
 
 **Before hosting**, get permission. Live services automatically publish a public guide with the transcript and available translations. AI can make mistakes. Check important wording against the original.
 
+## Quick navigation
+
+- [Join a service](#one-sermon-three-languages)
+- [Choose a listening mode](#listening-modes)
+- [Architecture](#architecture)
+- [Why LiveKit over Convex](#why-we-added-livekit-over-convex-for-the-english-microphone)
+- [Setup](#run-it-yourself)
+- [Convex and WorkOS](#1-connect-convex-and-workos)
+- [Local environment](#2-check-the-local-environment)
+- [Live providers](#3-configure-live-providers-in-convex)
+- [Host access](#host-access-and-production)
+- [Mixer setup](docs/mixer.md)
+- [Two-phone rehearsal](#rehearse-on-two-phones)
+- [Full guide](docs/guide.md)
+- [Build log](hackathon.md)
+- [Changelog](CHANGELOG.md)
+- [Open work](TODO.md)
+
+## Listening modes
+
+Five seconds of preaching can take six seconds to say in translation. That adds a minute of delay in five minutes. **Hear everything** is the default because skipping a sentence can change the meaning of a sermon. For a shared response or an instruction to stand, **Follow live** helps listeners stay with the congregation.
+
+| French and Spanish audio  | Hear everything              | Follow live                                                                                                                             |
+| ------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| On the phone              | Tout écouter · Escuchar todo | Suivre le direct · Seguir en vivo                                                                                                       |
+| Up to 6 seconds behind    | Normal speed                 | Normal speed                                                                                                                            |
+| Over 6 seconds behind     | 1.05×                        | 1.10×                                                                                                                                   |
+| 15 seconds or more behind | 1.10×                        | 1.15×                                                                                                                                   |
+| Automatic skipping        | Never                        | Can jump to the newest ready turn when it is over 30 seconds ahead of the next queued turn. The player shows how many turns it skipped. |
+
+Each phone makes its own choice. The player compares capture times, shortens pauses and uses pitch-preserving time compression for new audio. Changing modes leaves speech already playing intact. **Back to live** skips ahead manually in either mode. The English microphone and live French interpreter stay at normal speed.
+
+**When the service ends**, keep the listener tab open to finish available French or Spanish audio before the study guide opens. By default, translated audio stays available for 10 minutes after the service or until the room expires, whichever comes first.
+
 ## Architecture
 
 The host captures the microphone once. English listeners can hear that audio over LiveKit while transcription runs. French and Spanish listeners receive translated captions and speech generated once per turn and language, shared across the congregation.
@@ -47,40 +81,15 @@ flowchart TD
   Room -->|End service| Guide
 ```
 
-### Why we added LiveKit for the English microphone
+### Why we added LiveKit over Convex for the English microphone
 
 We used Convex for real-time delivery from the start. Our [first audio pipeline](https://github.com/lucky-chap/sermon-bridge/commit/5959a3123fa1022068fe63b3dbb2608d427b0844) sent roughly one second of English audio at a time. Each clip had to be recorded, uploaded and stored before a listener could fetch, decode and play it. A fast subscription update could tell a phone that a clip was ready, but the phone still had to get the audio.
 
-In a [December 23 rehearsal](./hackathon.md#2026-12-23---5959a31), two Chromium sessions used a synthetic microphone and Convex Cloud development. We held upload acknowledgments for 4.4 seconds. All 13 clips reached Web Audio, yet the delay from capture to scheduled playback grew from **5.97 to 16.29 seconds**. This measured a deliberately stalled clip pipeline. We did not measure physical headphone delay or compare the two transports head to head.
+In a [December 23 rehearsal](hackathon.md#2026-12-23---5959a31), two Chromium sessions used a synthetic microphone and Convex Cloud development. We held upload acknowledgments for 4.4 seconds. All 13 clips reached Web Audio, yet the delay from capture to scheduled playback grew from **5.97 to 16.29 seconds**. This measured a deliberately stalled clip pipeline. We did not measure physical headphone delay or compare the two transports head to head.
 
-We [added LiveKit](https://github.com/lucky-chap/sermon-bridge/commit/a64d2b80f9d40c53fe40adbe721c8ba9dac3bd13) so the original microphone track can travel continuously over WebRTC without waiting for file uploads or transcription. Convex authorizes access and still carries English WAV clips if the host cannot use the relay.
+We [added LiveKit](https://github.com/lucky-chap/sermon-bridge/commit/a64d2b80f9d40c53fe40adbe721c8ba9dac3bd13) so the original microphone track can travel continuously over WebRTC ++_**without waiting for file uploads or transcription**_++. Convex authorizes access and still carries English WAV clips if the host cannot use the relay.
 
 **Convex still runs the real-time service.** It synchronizes captions, Scripture, room state and audio availability. A Spanish phrase can finish generating before the previous one. Sequence numbers let each phone play them in order, pause independently and follow the matching text. Moving those clips to a different transport alone would leave the time spent recognizing, translating and speaking each phrase unchanged.
-
-### What happens when the preacher finishes first
-
-**End service** stops capture and waits for final transcription and queued caption sends. Once Convex closes the room to new captions, accepted jobs can still finish within their existing deadlines. Connected French and Spanish listeners can finish playback before the guide opens. Late translations update the transcript and guide excerpts. Keep the host tab open until the end confirmation appears.
-
-If five seconds of preaching produce six seconds of translated speech, a listener falls a minute behind in five minutes even with instant delivery. The player already shortens some internal pauses when more than six seconds behind. **Back to live** intentionally skips queued speech. Listeners who want every remaining turn should let playback continue.
-
-### How we would improve catch-up next
-
-These are proposed changes. The current limits still apply.
-
-| Current limit                                                                            | Next improvement                                                                                                                                                                                                                                     |
-| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The live feed exposes 24 turns and audio expires after two minutes.                      | Track the last fully played turn per language on each phone. Fetch missing turns by sequence in small batches. Keep audio for a bounded catch-up period after the service, then offer the matching transcript passage for expired clips.             |
-| A generation job times out after 40 seconds. A 30-minute speech budget applies per room. | Separate live deadlines from background repair. Retry temporary failures with capped backoff, reuse completed translations and prevent duplicate playback. Size the room budget for the expected service length and provider cost before raising it. |
-| Translated speech can run longer than the original.                                      | Offer modest, pitch-preserving playback acceleration with listener control. Test comprehension with French and Spanish speakers before making it automatic.                                                                                          |
-| The host buffers ten seconds of unsent microphone audio and ten pending captions.        | Warn before overflow and retain finalized, unacknowledged captions for retry using their existing turn IDs. Flag missing audio explicitly. Words that were never captured cannot be reconstructed reliably.                                          |
-
-**How to measure the bottleneck.** During a rehearsal, read numbered phrases quickly, end immediately and check the final number heard on each phone. Repeat with one phone briefly offline. On a listener’s browser, inspect the latest translated turn in DevTools.
-
-```js
-performance.getEntriesByName("amenlingo-narration").at(-1)?.detail
-```
-
-Compare `translationMs`, `firstAudioMs`, `fetchDecodeMs` and `queueMs` near the start and end. Growing queue time with steady generation times points to playback falling behind. These are [scheduling estimates](lib/player.ts). Check actual headphone timing separately and keep device clocks aligned for cross-device measurements.
 
 ## Run it yourself
 
@@ -126,6 +135,7 @@ Set these in the same deployment’s **Environment Variables** panel. Live funct
 | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ASSEMBLYAI_API_KEY`                                   | Live microphone transcription and French and Spanish voices                                                                                                    |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`        | [Workers AI access](https://developers.cloudflare.com/workers-ai/get-started/rest-api/) for translations and study guides. Set both for the live mic workflow. |
+| `AUDIO_GRACE_MINUTES`                                  | Optional translated audio retention after the host ends a service. Defaults to 10 minutes, clamped to 2–60 minutes. Room expiry takes precedence.              |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` | Optional original English audio. Use a `wss://` URL and both credentials. Without them, English uses short WAV clips.                                          |
 | `SUPERMEMORY_API_KEY`, `SERMON_NAMESPACE`              | Optional archive retrieval. Choose a dedicated namespace for the deployment.                                                                                   |
 | `CLOUDFLARE_AI_MODEL`, `TTS_DELIVERY`                  | Optional overrides. Leave unset for the default model and streaming delivery.                                                                                  |
@@ -149,6 +159,7 @@ See the [church mixer setup and rehearsal guide](docs/mixer.md) for hardware rou
 3. On the second, scan the QR code, put on headphones and select French or Spanish.
 4. Say “Mark chapter two, verse five” in English. Check the captions, audio and Scripture link, then end the service and open **Library**.
 5. For a catch-up check, speak several short sentences quickly and end immediately. Keep the host tab open until the final sends complete. Check that listeners hear the last translated sentence before the guide appears. Repeat in the other language. Live provider calls may incur charges.
+6. Pause translated playback while the host speaks for at least 45 seconds. Resume in **Hear everything** and check the order. Repeat in **Follow live** and check the skip count. Confirm that playback returns to normal speed near live.
 
 ## Credits
 

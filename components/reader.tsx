@@ -8,7 +8,7 @@ import { Study, SaveCaption } from "./study"
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { Minus, Plus } from "lucide-react"
 
-import { Player } from "@/lib/player"
+import { Player, recoveryPage } from "@/lib/player"
 import { Channel } from "./channel"
 import { serviceReferences } from "@/lib/scripture"
 import { Scripture } from "./scripture"
@@ -90,10 +90,16 @@ export function Reader({
   const [player] = useState(() => new Player())
   const [firstTurn, setFirstTurn] = useState(0)
   const [joinedLive] = useState(!room.ended)
-  const { turn, mode, settledThrough } = useSyncExternalStore(
+  const { turn, mode, settledThrough, recovery } = useSyncExternalStore(
     player.subscribe,
     player.snapshot,
     player.snapshot
+  )
+  const earlier = useQuery(
+    api.audio.playbackCaption,
+    turn && turn < (room.captions[0]?.sequence ?? 0)
+      ? { code, lang, sequence: turn }
+      : "skip"
   )
   const speech = useSpeech(room.captions, lang)
   const closing = joinedLive && room.ended && lang !== "en"
@@ -105,14 +111,15 @@ export function Reader({
       clips.some((c) => c.status === "queued" || c.status === "generating") ||
       mode === "playing" ||
       ((mode === "paused" || mode === "blocked") &&
-        clips.some(
-          (c) => c.status === "ready" && c.sequence > (settledThrough ?? 0)
-        )) ||
+        (recoveryPage(lang, clips, recovery, firstTurn) !== undefined ||
+          clips.some(
+            (c) => c.status === "ready" && c.sequence > (settledThrough ?? 0)
+          ))) ||
       (mode === "buffering" &&
         (settledThrough ?? 0) < (clips.at(-1)?.sequence ?? 0)))
   return (
     <ReaderView
-      room={room}
+      room={earlier ? { ...room, captions: [earlier, ...room.captions] } : room}
       finishing={finishing}
       live
       packet={

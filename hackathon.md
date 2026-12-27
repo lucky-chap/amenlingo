@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** assemblyai-stt-3-7-realtime, assemblyai-tts-1-1, granite-4.0-h-micro (optional Cloudflare Workers AI)
 - **Started:** 2026-12-23T10:40:50Z
-- **Last updated:** 2026-12-27T08:56:33Z
+- **Last updated:** 2026-12-27T10:37:37Z
 
 ## Partner evidence
 
@@ -412,3 +412,16 @@ No live sermon was deleted. Two signed-in accounts and live provider retrieval r
 
 - Updated the README diagram and rationale for LiveKit microphone delivery, Convex subscriptions, fallback clips and translated playback. Added a timing check and recorded proposed recovery work in TODO.md.
 - Checked the two historical commits, earlier synthetic stall measurements and current capture, channel and player code. Documentation only. No new transport benchmark or physical device rehearsal.
+
+### 2026-12-27 - Recovering missed translated turns
+
+- French and Spanish players now fetch missed turns and matching captions beyond the live window. Convex retains translated clips through the service and schedules cleanup after a configurable grace period. Temporary translation failures can retry once. Earlier attempts cannot overwrite the retry.
+- Simulated 60 ordered turns with Web Audio doubles, a download interrupted by an outage, stale translation results and batched cleanup with Convex test timers. All 286 tests, type checks, lint and the local webpack production build passed.
+- Playback position lasts only in the open player. No deployment, live provider run or two-phone rehearsal. Check comprehension and delay on real devices before changing playback speed.
+
+### 2026-12-27 - Listening modes for translated speech
+
+- Made Hear everything the default for French and Spanish AI voices. Follow live can skip queued turns when a ready turn is more than 30 seconds ahead and shows the skipped count. Both modes adjust speed on the listener’s device. Added README navigation and a comparison of the two choices.
+- Simulated queue changes, multipart playback and the return to normal speed. A synthetic 200 Hz tone stayed within 2 Hz at three sample rates. Chromium with mocked subscriptions checked the controls at 320 pixels across French, Spanish and English. Verified 17 README section and file links.
+- Set the simulated service clock before test setup to avoid moving the rate limiter’s clock backward. All 294 tests, type checks and lint passed. The local webpack build passed on retry after an intermittent TypeScript configuration parsing error.
+- No deployment or live provider test. Real phone latency, speech quality and bilingual comprehension at up to 1.10× and 1.15× still need rehearsal.

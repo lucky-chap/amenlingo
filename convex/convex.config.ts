@@ -17,6 +17,7 @@ const app = defineApp({
     LIVEKIT_URL: v.optional(v.string()),
     LIVEKIT_API_KEY: v.optional(v.string()),
     LIVEKIT_API_SECRET: v.optional(v.string()),
+    AUDIO_GRACE_MINUTES: v.optional(v.string()),
     TTS_DELIVERY: v.optional(v.string()),
   },
 })

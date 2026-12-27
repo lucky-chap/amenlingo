@@ -104,9 +104,12 @@ Check off each item when implemented and record verification in [the build log](
 - [x] Support experimental multipart streaming of AssemblyAI speech as it is generated for each finalized translation. Share one audio stream per language across French and Spanish listeners. Keep captions synchronized with playback.
 - [x] Keep Convex Cloud for rooms, permissions, captions and channel state. Retain clip playback as a fallback during testing.
 - [ ] Test with a real microphone and two phones for 2–5 minutes. Measure speech-to-caption and speech-to-headphone delay at the start and end. Check reconnects, language switching, missing audio and return to live.
-- [ ] Measure long French and Spanish turns by stage. Check the 1,200-character server translation limit, 12-second translation and 22-second synthesis timeouts and audio download times. Review the 640 ms silence limit and three-to-five-second finalization requests with bilingual listeners for Scripture quotations and negations. Check for gaps at the MP3 handoff on slow connections. Use the local narration timings in README.md.
-- [ ] Test sequence-based catch-up beyond 24 turns, bounded audio retention and transcript recovery after expiry.
-- [ ] Evaluate background repair of missed translations, host caption retries and optional pitch-preserving playback acceleration. See [Architecture](README.md#how-we-would-improve-catch-up-next).
+- [ ] Measure long French and Spanish turns by stage. Check the 1,200-character server translation limit, 12-second translation and 22-second synthesis timeouts and audio download times. Review the 640 ms silence limit and three-to-five-second finalization requests with bilingual listeners for Scripture quotations and negations. Check for gaps at the MP3 handoff on slow connections. Use the [narration timing instructions](docs/guide.md#check-narration-delay).
+- [x] Simulate sequence-based catch-up beyond 24 turns, bounded audio retention and one translation retry.
+- [ ] Rehearse catch-up on phones, resume playback after a page reload and offer transcript recovery after audio expiry.
+- [x] Add Hear everything and Follow live with adaptive pitch-preserving playback and visible skip counts.
+- [ ] Check both modes with bilingual listeners on phones. Evaluate comprehension, skipped turns and live translation retries. See [Listening modes](README.md#listening-modes).
+- [ ] Warn before the host’s send queue fills. Save unsent captions locally and retry with their original turn IDs when connectivity returns.
 
 ## Explain in README
 

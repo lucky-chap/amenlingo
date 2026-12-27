@@ -132,6 +132,14 @@ test("one automatic translation per language and one stored file per channel, sh
   ])
   vi.advanceTimersByTime(120001)
   await t.finishInProgressScheduledFunctions()
+  expect(await storage()).toHaveLength(2)
+  vi.stubEnv("AUDIO_GRACE_MINUTES", "3")
+  await t.mutation(api.rooms.end, host)
+  vi.advanceTimersByTime(179999)
+  await t.finishInProgressScheduledFunctions()
+  expect(await storage()).toHaveLength(2)
+  vi.advanceTimersByTime(2)
+  await t.finishInProgressScheduledFunctions()
   expect(await storage()).toHaveLength(0)
   expect(await t.query(api.audio.channel, { code, lang: "es" })).toEqual([])
 })
@@ -846,4 +854,43 @@ test("automatic translation fills only a missing language on a microphone turn",
   expect(
     (await t.query(api.rooms.watch, { code: host.code }))?.captions
   ).toMatchObject([{ fr: "La paix", es: "Paz" }])
+})
+
+test("a timed-out translation retries once and rejects stale results", async () => {
+  const t = await setup()
+  const host = await t.mutation(api.rooms.create, { title: "A" })
+  await t.mutation(api.rooms.publish, { ...host, en: "Test" })
+  const id = await t.run(
+    async (ctx) => (await ctx.db.query("segments").first())!._id
+  )
+  expect(await t.mutation(internal.audio.claim, { id })).toMatchObject({
+    attempt: 1,
+  })
+  await t.mutation(internal.audio.timeout, { id })
+  expect(await t.mutation(internal.audio.claim, { id })).toMatchObject({
+    attempt: 2,
+  })
+  expect(
+    await t.mutation(internal.audio.translated, {
+      id,
+      text: "Late",
+      attempt: 1,
+    })
+  ).toBe(false)
+  await t.mutation(internal.audio.timeout, { id })
+  expect(
+    await t.mutation(internal.audio.translated, {
+      id,
+      text: "Current",
+      attempt: 2,
+    })
+  ).toBe(true)
+  await t.mutation(internal.audio.complete, {
+    id,
+    attempt: 2,
+    retry: true,
+    failure: "busy",
+    disabled: false,
+  })
+  expect(await t.mutation(internal.audio.claim, { id })).toBeNull()
 })

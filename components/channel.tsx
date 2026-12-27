@@ -10,9 +10,31 @@ import { Headphones, Pause, Radio } from "lucide-react"
 import { openLiveAudio } from "@/lib/live-audio"
 import { useAction, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
-import type { Player } from "@/lib/player"
+import { recoveryPage, type Player } from "@/lib/player"
 import type { Caption, Language } from "@/lib/service"
 import type { useSpeech } from "@/hooks/use-speech"
+
+const listeningCopy = {
+  fr: {
+    title: "Mode d’écoute",
+    everything: "Tout écouter",
+    live: "Suivre le direct",
+    allHint:
+      "Chaque passage disponible est lu dans l’ordre, même après le culte.",
+    liveHint: "Au-delà de 30 s de retard, le lecteur peut sauter des passages.",
+    skipped: "Passages sautés pour rattraper le direct",
+  },
+  es: {
+    title: "Modo de escucha",
+    everything: "Escuchar todo",
+    live: "Seguir en vivo",
+    allHint:
+      "Escucha cada fragmento disponible en orden, incluso después del servicio.",
+    liveHint:
+      "Con más de 30 s de retraso, el reproductor puede saltar fragmentos.",
+    skipped: "Fragmentos omitidos para alcanzar el directo",
+  },
+}
 
 const copy = {
   en: {
@@ -126,27 +148,46 @@ export function Channel({
     )
     return () => clearTimeout(timer)
   }, [failed, liveAudio, connected, ended])
-  const clips = useQuery(api.audio.channel, relay ? "skip" : { code, lang })
-  const { interpreting, mode, delay, gap, turn } = useSyncExternalStore(
-    player.subscribe,
-    player.snapshot,
-    player.snapshot
+  const feed = useQuery(api.audio.channel, relay ? "skip" : { code, lang })
+  const {
+    recovery,
+    interpreting,
+    mode,
+    delay,
+    gap,
+    turn,
+    listening,
+    speed,
+    skipped,
+  } = useSyncExternalStore(player.subscribe, player.snapshot, player.snapshot)
+  const after = interpreting
+    ? undefined
+    : recoveryPage(lang, feed, recovery, firstTurn)
+  const page = useQuery(
+    api.audio.channel,
+    after === undefined ? "skip" : { code, lang, after }
   )
+  const clips = after === undefined ? feed : page
   useLayoutEffect(
     () =>
       player.update(
         lang,
         firstTurn ? clips?.filter((c) => c.sequence >= firstTurn) : clips,
         firstTurn,
-        relay
+        relay,
+        feed
       ),
-    [lang, clips, player, firstTurn, relay]
+    [lang, clips, player, firstTurn, relay, feed]
   )
   useEffect(() => {
     if (startOnJoin.current) player.play()
     return player.close
   }, [player])
   const labels = copy[lang]
+  const options =
+    lang !== "en" && !interpreting && !speech.listening
+      ? listeningCopy[lang]
+      : undefined
   const playing = mode === "playing" || mode === "buffering"
   useEffect(() => {
     if (!liveAudio || ended || liveAudio === failed) return
@@ -218,6 +259,40 @@ export function Channel({
           </strong>
         </div>
       )}
+      {options && (
+        <div className="listening">
+          <div
+            className="listening-options"
+            role="group"
+            aria-label={options.title}
+          >
+            {(["everything", "live"] as const).map((value) => (
+              <button
+                type="button"
+                key={value}
+                aria-pressed={listening === value}
+                aria-describedby={
+                  value === "live" ? "live-mode-hint" : undefined
+                }
+                onClick={() => player.setListening(value)}
+              >
+                {options[value]}
+              </button>
+            ))}
+          </div>
+          <small className="muted">
+            {listening === "everything" && <>{options.allHint} </>}
+            <span id="live-mode-hint">
+              {options.live} · {options.liveHint}
+            </span>
+          </small>
+          {skipped > 0 && (
+            <p role="status">
+              {options.skipped} · {skipped}
+            </p>
+          )}
+        </div>
+      )}
       <div className="actions">
         <button
           className={playing ? "primary" : "outline"}
@@ -237,7 +312,7 @@ export function Channel({
               className="outline"
               onClick={() => {
                 setFailed(undefined)
-                player.live()
+                player.live(feed)
               }}
             >
               <Radio size={16} />
@@ -252,6 +327,7 @@ export function Channel({
       {!speech.listening && (
         <p className={loading ? "muted connecting" : "muted"} role="status">
           {status}
+          {options && speed > 1 && ` · ${speed.toFixed(2).replace(".", ",")}×`}
           {connected && mode !== "off" && delay > 0 && ` · ~${delay} s`}
           {connected && lang !== "en" && (
             <>

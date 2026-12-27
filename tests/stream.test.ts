@@ -1,6 +1,6 @@
 import { test, expect } from "vitest"
 import { introBytes, streamMp3, streamPcm } from "../lib/speech-stream"
-import { trimPauses } from "../lib/catch-up"
+import { catchUpRate, compressSpeech, trimPauses } from "../lib/catch-up"
 
 test("a different MP3 frame layout keeps the full file without offering a partial decode", async () => {
   const input = new Uint8Array(introBytes + 400)
@@ -73,3 +73,32 @@ test("an expired turn cancels the provider stream before reading more audio", as
   await expect(streamPcm(body, async () => false)).rejects.toThrow()
   expect(cancelled).toBe(true)
 })
+
+test("catch-up is tiered, bounded and returns to normal near live", () => {
+  expect(
+    [6000, 7000, 15000, 50000].map((ms) => catchUpRate("everything", ms))
+  ).toEqual([1, 1.05, 1.1, 1.1])
+  expect(
+    [50000, 15000, 7000, 6000, 0].map((ms) => catchUpRate("live", ms))
+  ).toEqual([1.15, 1.15, 1.1, 1, 1])
+})
+
+test.each([16000, 44100, 48000])(
+  "speech compression preserves a test tone's pitch and part boundaries at %i Hz",
+  (rate) => {
+    const input = Float32Array.from({ length: rate * 2 }, (_, i) =>
+      Math.sin((2 * Math.PI * 200 * i) / rate)
+    )
+    for (const speed of [1.05, 1.1, 1.15]) {
+      const result = compressSpeech(input, rate, speed)
+      expect(result.length).toBe(Math.ceil(input.length / speed))
+      const cycles = result.reduce(
+        (n, x, i) => n + Number(x > 0 && result[i - 1] <= 0),
+        0
+      )
+      expect(Math.abs((cycles * rate) / result.length - 200)).toBeLessThan(2)
+      expect(result.slice(0, 30)).toEqual(input.slice(0, 30))
+      expect(result.slice(-30)).toEqual(input.slice(-30))
+    }
+  }
+)

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
-import { Player, type Clips } from "../lib/player"
+import { Player, recoveryPage, type Clips } from "../lib/player"
 
 function clip(
   sequence: number,
@@ -510,3 +510,158 @@ test("the final translated turn only settles after playback, including its downl
   nodes[2].onended?.()
   expect(player.snapshot().settledThrough).toBe(3)
 })
+
+test("a paused listener recovers 60 turns in order without replaying prefetched clips", async () => {
+  const all = Array.from({ length: 60 }, (_, i) => clip(i + 1))
+  const feed = all.slice(-24)
+  player.update("fr", [])
+  player.play()
+  player.pause()
+  const update = () => {
+    const after = recoveryPage("fr", feed, player.snapshot().recovery, 0)
+    player.update(
+      "fr",
+      after === undefined ? feed : all.slice(after, after + 24)
+    )
+  }
+  update()
+  player.play()
+  for (let i = 0; i < 60; i++) {
+    await settle()
+    expect(player.snapshot().recovery?.after).toBe(i)
+    expect(player.snapshot().turn).toBe(i + 1)
+    nodes[i].onended?.()
+    update()
+  }
+  expect(fetchClip.mock.calls.map(([url]) => url)).toEqual(
+    all.map((c) => c.url)
+  )
+  expect(player.snapshot().settledThrough).toBe(60)
+})
+
+test("Back to live uses the live feed even during recovery", async () => {
+  player.update("es", [clip(1)])
+  player.play()
+  await settle()
+  player.live([clip(54), clip(55)])
+  await settle()
+  expect(player.snapshot().turn).toBe(55)
+  expect(nodes[0].stop).toHaveBeenCalledOnce()
+})
+
+test("a translated download interrupted mid-request holds its place until reconnect", async () => {
+  const events = new EventTarget()
+  vi.stubGlobal(
+    "window",
+    Object.assign(events, {
+      setInterval,
+      clearInterval,
+      setTimeout,
+      clearTimeout,
+    })
+  )
+  const network = { onLine: true }
+  vi.stubGlobal("navigator", network)
+  fetchClip.mockImplementationOnce(async () => {
+    network.onLine = false
+    throw new TypeError("offline")
+  })
+  player.update("es", [clip(3)])
+  player.play()
+  await settle()
+  expect(player.snapshot().recovery?.after).toBe(2)
+  network.onLine = true
+  events.dispatchEvent(new Event("online"))
+  await settle()
+  expect(player.snapshot().turn).toBe(3)
+  expect(fetchClip).toHaveBeenCalledTimes(2)
+  expect(nodes).toHaveLength(1)
+})
+
+test("Hear everything waits for a pending turn, Follow live can jump to ready speech and reports it", async () => {
+  const turns = [1, 2, 3, 4, 5].map((i) => ({
+    ...clip(i, i === 2 || i === 5 ? "generating" : "ready"),
+    capturedAt: 20000 * i,
+  }))
+  player.update("fr", turns.slice(0, 1))
+  player.play()
+  player.update("fr", turns)
+  await settle()
+  expect(player.snapshot()).toMatchObject({
+    listening: "everything",
+    turn: 1,
+    skipped: 0,
+  })
+  expect(fetchClip).toHaveBeenCalledTimes(1)
+  player.setListening("live")
+  await settle()
+  expect(nodes[0].stop).not.toHaveBeenCalled()
+  expect(player.snapshot()).toMatchObject({ turn: 1, skipped: 2 })
+  nodes[0].onended?.()
+  expect(player.snapshot().turn).toBe(4)
+  player.setListening("everything")
+  expect(player.snapshot().skipped).toBe(0)
+  expect(fetchClip.mock.calls.map(([url]) => url)).toEqual(["1", "4"])
+})
+
+test("Follow live leaves a short backlog and a multipart turn intact", async () => {
+  player.setListening("live")
+  const partial = {
+    ...clip(1, "generating"),
+    parts: ["start"],
+    capturedAt: 1000,
+  }
+  player.update("es", [partial])
+  player.play()
+  const tail = [
+    { ...clip(2), capturedAt: 50000 },
+    { ...clip(3), capturedAt: 80000 },
+  ]
+  player.update("es", [partial, ...tail])
+  await settle()
+  nodes[0].onended?.()
+  player.update("es", [{ ...partial, status: "ready", url: "end" }, ...tail])
+  await settle()
+  expect(fetchClip.mock.calls.map(([url]) => url)).toEqual([
+    "start",
+    "end",
+    "2",
+    "3",
+  ])
+  expect(player.snapshot().skipped).toBe(0)
+})
+
+test.each([
+  ["everything", 1.1],
+  ["live", 1.15],
+] as const)(
+  "%s schedules compressed speech then returns to normal at the live edge",
+  async (mode, speed) => {
+    class MonoContext extends Context {
+      createBuffer(channels: number, length: number, sampleRate: number) {
+        const samples = new Float32Array(length)
+        return {
+          duration: length / sampleRate,
+          numberOfChannels: channels,
+          sampleRate,
+          getChannelData: () => samples,
+        }
+      }
+      async decodeAudioData() {
+        return this.createBuffer(1, 16000, 16000)
+      }
+    }
+    vi.stubGlobal("AudioContext", MonoContext)
+    player.setListening(mode)
+    const first = { ...clip(1), capturedAt: 10000 }
+    player.update("fr", [first])
+    player.play()
+    player.update("fr", [first, { ...clip(2), capturedAt: 30000 }])
+    await settle()
+    expect(player.snapshot().speed).toBeCloseTo(speed, 3)
+    expect(nodes[0].buffer?.duration).toBeCloseTo(1 / speed, 3)
+    expect(nodes[1].start).toHaveBeenCalledWith(nodes[0].buffer?.duration)
+    nodes[0].onended?.()
+    expect(player.snapshot()).toMatchObject({ turn: 2, speed: 1, skipped: 0 })
+  }
+)

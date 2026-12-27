@@ -109,7 +109,13 @@ export const generate = internalAction({
           translateTurn(s, lang)
         )
         if (text.length > 1200) throw Error("Translation too long")
-        if (!(await ctx.runMutation(internal.audio.translated, { id, text })))
+        if (
+          !(await ctx.runMutation(internal.audio.translated, {
+            id,
+            text,
+            attempt,
+          }))
+        )
           return null
       }
       if (env.ASSEMBLYAI_API_KEY)
@@ -123,10 +129,15 @@ export const generate = internalAction({
             ctx.runMutation(internal.audio.preview, { id, attempt, intro })
         )
     } catch (error) {
-      // Only explicit overloads are retryable. Reuse any saved translation.
+      // Avoid replaying ambiguous audio requests. Translation alone can retry network errors.
       retry = error instanceof Rejected
       if (!text) {
         const status = error instanceof ProviderFailure ? error.status : 0
+        retry ||=
+          status >= 500 ||
+          status === 408 ||
+          error instanceof TypeError ||
+          (error instanceof Error && error.name === "AbortError")
         failure =
           status === 429
             ? "limit"

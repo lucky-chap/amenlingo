@@ -31,6 +31,7 @@ type Env = {
   readonly CONVEX_CLOUD_URL: string;
   readonly CONVEX_SITE_URL: string;
   readonly ASSEMBLYAI_API_KEY: string | undefined;
+  readonly AUDIO_GRACE_MINUTES: string | undefined;
   readonly CLOUDFLARE_ACCOUNT_ID: string | undefined;
   readonly CLOUDFLARE_AI_MODEL: string | undefined;
   readonly CLOUDFLARE_API_TOKEN: string | undefined;

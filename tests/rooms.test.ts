@@ -1245,8 +1245,8 @@ test("Library keeps sample pagination separate from church services and honors t
 test("the preaching script links Scripture and all five samples after a simulated service", async () => {
   const { default: script } =
     await import("../sermons/whos-carrying-your-corner.md?raw")
-  const t = await setup()
   vi.setSystemTime(Date.UTC(2026, 11, 27, 10))
+  const t = await setup()
   await t.mutation(api.study.setDemoVisibility, { visible: true })
   const host = await t.mutation(create, {
     title: "Who’s Carrying Your Corner?",
@@ -1579,4 +1579,36 @@ test("church migration only attaches guides backed by an ownership record", asyn
   await expect(
     t.mutation(api.rooms.deleteSermon, { guideId: legacy })
   ).rejects.toThrow(/owner/)
+})
+
+test("recovery pages include older turns and captions until batched cleanup", async () => {
+  const t = await setup()
+  const host = await t.mutation(create, { title: "Test" })
+  const args = { code: host.code, lang: "fr" as const }
+  for (let i = 1; i <= 52; i++) {
+    await t.mutation(publish, { ...host, en: String(i), fr: String(i) })
+    vi.advanceTimersByTime(3000)
+  }
+  expect((await t.query(api.audio.channel, args))[0].sequence).toBe(29)
+  const page = await t.query(api.audio.channel, { ...args, after: 3 })
+  expect(page.map((c) => c.sequence)).toEqual(
+    Array.from({ length: 24 }, (_, i) => i + 4)
+  )
+  expect(
+    await t.query(api.audio.playbackCaption, { ...args, sequence: 4 })
+  ).toEqual({ sequence: 4, en: "4", fr: "4" })
+  await t.mutation(end, host)
+  vi.advanceTimersByTime(600001)
+  for (let i = 0; i < 8; i++) {
+    await t.finishInProgressScheduledFunctions()
+    vi.advanceTimersByTime(1)
+  }
+  expect(await t.query(api.audio.channel, args)).toEqual([])
+  expect(
+    await t.query(api.audio.playbackCaption, { ...args, sequence: 4 })
+  ).toBeNull()
+  expect(await t.query(api.audio.channel, { ...args, lang: "es" })).toEqual([])
+  expect(await t.query(watch, { code: host.code })).toMatchObject({
+    ended: true,
+  })
 })

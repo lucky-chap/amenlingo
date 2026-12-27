@@ -8,8 +8,9 @@ import {
   mutation,
   query,
   type MutationCtx,
+  type QueryCtx,
 } from "./_generated/server"
-import { language, metadata, translationFailure } from "./schema"
+import { language, metadata, translationFailure, textFields } from "./schema"
 import { openHostRoom, captureTime, findRoom, host, limiter } from "./access"
 import { bytesPerSecond, wav } from "../lib/pcm"
 import { introBytes } from "../lib/speech-stream"
@@ -21,7 +22,8 @@ export async function addSegment(
   row: Omit<Doc<"segments">, "_id" | "_creationTime">
 ) {
   const id = await ctx.db.insert("segments", row)
-  await ctx.scheduler.runAfter(120_000, internal.audio.expire, { id })
+  if (row.lang === "en")
+    await ctx.scheduler.runAfter(120_000, internal.audio.expire, { id })
   return id
 }
 
@@ -41,8 +43,28 @@ export const expire = internalMutation({
   },
 })
 
+export const clearTranslations = internalMutation({
+  args: { roomId: v.id("rooms") },
+  returns: v.null(),
+  handler: async (ctx, { roomId }) => {
+    const room = await ctx.db.get("rooms", roomId)
+    if (!room?.ended) return null
+    // Limit file deletes even with multipart WAV delivery.
+    const batch = await ctx.db
+      .query("segments")
+      .withIndex("by_channel", (q) => q.eq("roomId", roomId).gt("lang", "en"))
+      .take(16)
+    for (const clip of batch) await removeSegment(ctx, clip)
+    if (batch.length === 16)
+      await ctx.scheduler.runAfter(0, internal.audio.clearTranslations, {
+        roomId,
+      })
+    return null
+  },
+})
+
 export const channel = query({
-  args: { code: v.string(), lang: language },
+  args: { code: v.string(), lang: language, after: v.optional(v.number()) },
   returns: v.array(
     v.object({
       ...metadata,
@@ -54,50 +76,52 @@ export const channel = query({
       url: v.union(v.string(), v.null()),
     })
   ),
-  handler: async (ctx, { code, lang }) => {
+  handler: async (ctx, { code, lang, after }) => {
     const room = await findRoom(ctx, code)
     if (!room) return []
     const clips = await ctx.db
       .query("segments")
       .withIndex("by_channel", (q) =>
-        q.eq("roomId", room._id).eq("lang", lang).gt("sequence", 0)
+        q
+          .eq("roomId", room._id)
+          .eq("lang", lang)
+          .gt("sequence", after ?? 0)
       )
-      .order("desc")
+      .order(after === undefined ? "desc" : "asc")
       .take(24)
-    const latest = clips[0]?.sequence
+    if (after === undefined) clips.reverse()
+    const latest = clips.at(-1)?.sequence
     return Promise.all(
-      clips
-        .reverse()
-        .map(
-          async ({
-            file,
-            parts,
-            inlineMp3,
-            translationFailure: failure,
-            sequence,
-            capturedAt,
-            status,
-            _creationTime,
-            translatedAt,
-            playableAt,
-          }) => ({
-            ...(failure ? { translationFailure: failure } : {}),
-            // Never retransmit a history of audio with each channel update.
-            ...(inlineMp3 && (sequence === latest || status === "generating")
-              ? { inlineMp3 }
-              : {}),
-            parts: parts
-              ? await Promise.all(parts.map((part) => ctx.storage.getUrl(part)))
-              : undefined,
-            publishedAt: _creationTime,
-            translatedAt,
-            playableAt,
-            sequence,
-            capturedAt,
-            status,
-            url: file ? await ctx.storage.getUrl(file) : null,
-          })
-        )
+      clips.map(
+        async ({
+          file,
+          parts,
+          inlineMp3,
+          translationFailure: failure,
+          sequence,
+          capturedAt,
+          status,
+          _creationTime,
+          translatedAt,
+          playableAt,
+        }) => ({
+          ...(failure ? { translationFailure: failure } : {}),
+          // Never retransmit a history of audio with each channel update.
+          ...(inlineMp3 && (sequence === latest || status === "generating")
+            ? { inlineMp3 }
+            : {}),
+          parts: parts
+            ? await Promise.all(parts.map((part) => ctx.storage.getUrl(part)))
+            : undefined,
+          publishedAt: _creationTime,
+          translatedAt,
+          playableAt,
+          sequence,
+          capturedAt,
+          status,
+          url: file ? await ctx.storage.getUrl(file) : null,
+        })
+      )
     )
   },
 })
@@ -154,11 +178,66 @@ export const original = mutation({
   },
 })
 
+// A delayed translation can outlive the 24-caption live window.
+async function sourceLine(ctx: QueryCtx, room: Doc<"rooms">, sequence: number) {
+  const live = room.captions.find((c) => c.sequence === sequence)
+  if (live || !room.retainTranscript) return live
+  return await ctx.db
+    .query("transcript")
+    .withIndex("by_room_sequence", (q) =>
+      q.eq("roomId", room._id).eq("sequence", sequence)
+    )
+    .unique()
+}
+
+// Fetch only the caption being heard, without exposing transcript metadata.
+export const playbackCaption = query({
+  args: { code: v.string(), lang: language, sequence: v.number() },
+  returns: v.union(v.null(), v.object({ sequence: v.number(), ...textFields })),
+  handler: async (ctx, { code, lang, sequence }) => {
+    const room = await findRoom(ctx, code)
+    if (!room || lang === "en") return null
+    const segment = await ctx.db
+      .query("segments")
+      .withIndex("by_channel", (q) =>
+        q.eq("roomId", room._id).eq("lang", lang).eq("sequence", sequence)
+      )
+      .unique()
+    if (!segment) return null
+    const line = await sourceLine(ctx, room, sequence)
+    if (!line) return null
+    const { en, fr, es } = line
+    return { sequence, en, fr, es }
+  },
+})
+
 export const timeout = internalMutation({
   args: segment,
   returns: v.null(),
   handler: async (ctx, { id }) => {
     const clip = await ctx.db.get("segments", id)
+    if (clip?.repairUntil && clip.repairUntil > Date.now()) return null
+    if (
+      clip?.status === "generating" &&
+      !clip.repairUntil &&
+      clip.lang !== "en" &&
+      clip.attempts === 1 &&
+      !clip.translatedAt &&
+      !clip.parts &&
+      !clip.inlineMp3
+    ) {
+      const room = await ctx.db.get("rooms", clip.roomId)
+      const line = room && (await sourceLine(ctx, room, clip.sequence))
+      if (
+        room &&
+        line &&
+        (room.speechUntil ?? 0) > Date.now() + 5000 &&
+        !line[clip.lang]
+      ) {
+        await repairLater(ctx, clip)
+        return null
+      }
+    }
     if (clip && (clip.status === "queued" || clip.status === "generating"))
       await ctx.db.patch("segments", id, {
         status: "failed",
@@ -167,6 +246,16 @@ export const timeout = internalMutation({
     return null
   },
 })
+
+async function repairLater(ctx: MutationCtx, clip: Doc<"segments">) {
+  const id = clip._id
+  await ctx.db.patch("segments", id, {
+    status: "queued",
+    repairUntil: Date.now() + 45_000,
+  })
+  await ctx.scheduler.runAfter(5000, internal.speech.generate, { id })
+  await ctx.scheduler.runAfter(45_000, internal.audio.timeout, { id })
+}
 
 // Claim exactly once, including when two scheduled actions race.
 export const claim = internalMutation({
@@ -185,13 +274,13 @@ export const claim = internalMutation({
     const clip = await ctx.db.get("segments", id)
     if (!clip || clip.status !== "queued" || clip.lang === "en") return null
     const room = await ctx.db.get("rooms", clip.roomId)
-    const line = room?.captions.find((c) => c.sequence === clip.sequence)
+    const line = room && (await sourceLine(ctx, room, clip.sequence))
     if (
       !room ||
       // End closes intake. Already accepted turns keep their original timeout.
       !line ||
       (room.speechUntil ?? 0) <= Date.now() ||
-      Date.now() - clip._creationTime > 35000
+      Date.now() > (clip.repairUntil ?? clip._creationTime + 35000)
     ) {
       await ctx.db.patch("segments", id, { status: "failed" })
       return null
@@ -212,11 +301,16 @@ export const claim = internalMutation({
 })
 
 export const translated = internalMutation({
-  args: { ...segment, text: v.string() },
+  args: { ...segment, text: v.string(), attempt: v.optional(v.number()) },
   returns: v.boolean(),
-  handler: async (ctx, { id, text }) => {
+  handler: async (ctx, { id, text, attempt = 1 }) => {
     const clip = await ctx.db.get("segments", id)
-    if (!clip || clip.status !== "generating" || clip.lang === "en")
+    if (
+      !clip ||
+      clip.status !== "generating" ||
+      clip.lang === "en" ||
+      clip.attempts !== attempt
+    )
       return false
     const room = await ctx.db.get("rooms", clip.roomId)
     if (room?.retainTranscript)
@@ -224,7 +318,8 @@ export const translated = internalMutation({
     if (
       !room ||
       (room.speechUntil ?? 0) <= Date.now() ||
-      !room.captions.some((c) => c.sequence === clip.sequence)
+      (!room.retainTranscript &&
+        !room.captions.some((c) => c.sequence === clip.sequence))
     ) {
       await ctx.db.patch("segments", id, { status: "failed" })
       return false
@@ -345,8 +440,11 @@ export const complete = internalMutation({
       (room.speechUntil ?? 0) > Date.now() &&
       attempt < 2
     ) {
-      await ctx.db.patch("segments", id, { status: "queued" })
-      await ctx.scheduler.runAfter(1500, internal.speech.generate, { id })
+      if (failure) await repairLater(ctx, clip)
+      else {
+        await ctx.db.patch("segments", id, { status: "queued" })
+        await ctx.scheduler.runAfter(1500, internal.speech.generate, { id })
+      }
     } else
       await ctx.db.patch("segments", id, {
         inlineMp3: undefined,

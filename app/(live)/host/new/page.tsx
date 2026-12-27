@@ -111,8 +111,9 @@ export default function CreateService() {
       </form>
       <p className="muted">
         Resume from your host dashboard on any device. Anyone with the code can
-        read the latest 24 captions and play recent audio. The room expires six
-        hours after creation.
+        access captions and translated audio throughout the service and during
+        a catch-up period afterward. English fallback clips expire after two
+        minutes. The room expires six hours after creation.
       </p>
     </section>
   )

@@ -505,6 +505,17 @@ export const end = mutation({
     const room = await activeRoom(ctx, code, hostKey)
     await revoke(ctx, room)
     await ctx.db.patch("rooms", room._id, { ended: true })
+    // English fallback clips expire independently. Keep translated turns for
+    // slower listeners, bounded by the room's existing six-hour expiry.
+    const minutes = Number(env.AUDIO_GRACE_MINUTES || 10)
+    const grace = Number.isFinite(minutes)
+      ? Math.max(2, Math.min(minutes, 60))
+      : 10
+    await ctx.scheduler.runAfter(
+      grace * 60_000,
+      internal.audio.clearTranslations,
+      { roomId: room._id }
+    )
     await publishGuide(ctx, room)
     return null
   },
@@ -532,7 +543,7 @@ export const expire = internalMutation({
     const clips = await ctx.db
       .query("segments")
       .withIndex("by_channel", (q) => q.eq("roomId", id))
-      .take(50)
+      .take(16)
     for (const clip of clips) await removeSegment(ctx, clip)
     const turns = await ctx.db
       .query("turns")
@@ -544,7 +555,7 @@ export const expire = internalMutation({
       .withIndex("by_tab", (q) => q.eq("roomId", id))
       .take(250)
     for (const tab of listeners) await ctx.db.delete("listeners", tab._id)
-    if (listeners.length === 250 || clips.length === 50 || turns.length === 250)
+    if (listeners.length === 250 || clips.length === 16 || turns.length === 250)
       await ctx.scheduler.runAfter(0, internal.rooms.expire, { id })
     return null
   },

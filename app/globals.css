@@ -1866,3 +1866,34 @@ html {
 .library .eyebrow bdi, .sermon-edit { overflow-wrap: anywhere; }
 .sermon-edit { width: 100%; display: grid; gap: 12px; }
 .actions .remove-sermon { color: var(--alert); }
+
+.listening {
+  display: grid;
+  width: 100%;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.listening-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  background: var(--tint);
+  border-radius: 12px;
+}
+.listening-options button {
+  padding: 6px;
+  border-radius: 9px;
+  font-size: 14px;
+}
+.listening-options button[aria-pressed="true"] {
+  background: var(--button);
+  color: var(--on-button);
+}
+.listening small {
+  font-size: 13px;
+  line-height: 1.45;
+}
+.listening p {
+  color: var(--alert);
+}

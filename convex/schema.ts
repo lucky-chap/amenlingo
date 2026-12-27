@@ -199,5 +199,6 @@ export default defineSchema({
     translatedAt: v.optional(v.number()),
     playableAt: v.optional(v.number()),
     attempts: v.number(),
+    repairUntil: v.optional(v.number()),
   }).index("by_channel", ["roomId", "lang", "sequence"]),
 })
