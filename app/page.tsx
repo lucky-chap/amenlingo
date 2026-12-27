@@ -22,7 +22,7 @@ export default function Page() {
   const [error, setError] = useState(false)
   return (
     <div className="home">
-      <Header hideLibrary />
+      <Header />
       <main className="welcome">
         <div className="welcome-start">
           <div className="intro">

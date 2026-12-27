@@ -9,10 +9,15 @@ import { api, internal } from "../convex/_generated/api"
 const modules = import.meta.glob("../convex/**/*.ts")
 const { create, watch, publish, end } = api.rooms
 
-function setup() {
-  const t = convexTest(schema, modules)
-  rateLimiter.register(t)
-  workflow.register(t)
+async function setup() {
+  const backend = convexTest(schema, modules)
+  rateLimiter.register(backend)
+  workflow.register(backend)
+  const t = backend.withIdentity({
+    client_id: "client_test_app",
+    subject: "host",
+  })
+  await t.mutation(api.rooms.saveChurch, { name: "Test Church" })
   return t
 }
 
@@ -24,13 +29,14 @@ afterEach(() => {
 })
 
 test("the join code reveals only public data, even after a caption", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(create, { title: "  Welcome  " })
   expect(host.code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/)
   const other = await t.mutation(create, { title: "Other" })
   const words = { en: "Peace", fr: "Paix", es: "Paz" }
   await t.mutation(publish, { ...host, ...words })
   expect(await t.query(watch, { code: host.code })).toEqual({
+    churchName: "Test Church",
     title: "Welcome",
     guide: [],
     attendance: true,
@@ -43,7 +49,7 @@ test("the join code reveals only public data, even after a caption", async () =>
 })
 
 test("another host cannot write to or close a service", async () => {
-  const t = setup()
+  const t = await setup()
   const { code } = await t.mutation(create, { title: "Morning" })
   const { hostKey } = await t.mutation(create, { title: "Evening" })
   await expect(
@@ -55,7 +61,7 @@ test("another host cannot write to or close a service", async () => {
 })
 
 test("checks titles and all caption languages before publishing", async () => {
-  const t = setup()
+  const t = await setup()
   for (const title of ["  ", "a".repeat(81)]) {
     await expect(t.mutation(create, { title })).rejects.toThrow(/title/)
   }
@@ -72,7 +78,7 @@ test("checks titles and all caption languages before publishing", async () => {
 })
 
 test("only the latest 24 lines are kept and missing translations stay absent", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(create, { title: "Morning" })
   for (let i = 0; i < 26; i++) {
     await t.mutation(publish, { ...host, en: " Hi ", fr: " " })
@@ -85,7 +91,7 @@ test("only the latest 24 lines are kept and missing translations stay absent", a
 })
 
 test("closing freezes captions and scheduled expiry removes the room", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(create, { title: "Morning" })
   const key = { code: host.code }
   await t.mutation(publish, { ...host, en: "Welcome." })
@@ -102,7 +108,7 @@ test("closing freezes captions and scheduled expiry removes the room", async () 
 })
 
 test("a burst of captions is limited per room", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(create, { title: "Morning" })
   const other = await t.mutation(create, { title: "Evening" })
   for (let i = 0; i < 10; i++) await t.mutation(publish, { ...host, en: "Hi" })
@@ -113,7 +119,7 @@ test("a burst of captions is limited per room", async () => {
 })
 
 test("only the active host can share valid Bible defaults and pin or clear a passage", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(create, { title: "Service" })
   const { code } = host
   const scripture = { en: "web", fr: "darby", es: "sse", pin: "Mark 4:35-41" }
@@ -142,7 +148,7 @@ test("only the active host can share valid Bible defaults and pin or clear a pas
 })
 
 test("a split citation survives eviction without retaining the old caption", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(create, { title: "Morning" })
   for (let i = 0; i < 26; i++) {
     await t.mutation(publish, {
@@ -157,7 +163,7 @@ test("a split citation survives eviction without retaining the old caption", asy
 })
 
 test("operator actions survive a fresh subscription and reset follow-up context", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(create, { title: "Test" })
   const args = { code: host.code }
   const edit = api.rooms.editReference
@@ -185,7 +191,7 @@ test("operator actions survive a fresh subscription and reset follow-up context"
   expect(await read()).toEqual(["Romans 8:28", "Psalms 119:1"])
 })
 test("unfinished chapter and compound number never flash during a split", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(create, { title: "Test" })
   for (const en of ["John chapter three", "verse thirty"]) {
     await t.mutation(publish, { ...host, en })
@@ -209,7 +215,7 @@ test("unfinished chapter and compound number never flash during a split", async 
 
 import { serviceReferences } from "../lib/scripture"
 test("Genesis 2:3 reaches French listeners with either backend and stays dismissed", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(create, { title: "Test" })
   const en = "Genesis chapter 2 verse 3"
   const fr = "Genèse Chapitre 2, Verset 3."
@@ -257,7 +263,7 @@ test("Genesis 2:3 reaches French listeners with either backend and stays dismiss
 })
 
 test("study sampling is automatic, bounded and publicly retained beyond room expiry", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(create, { title: "A" })
   const key = { code: host.code }
   for (let i = 1; i <= 70; i++) {
@@ -285,7 +291,7 @@ test("study sampling is automatic, bounded and publicly retained beyond room exp
   expect(library.page.map((item) => item.id)).toContain(id)
 })
 test("glossary and counts are host-only and listener tabs move languages and age out", async () => {
-  const t = setup()
+  const t = await setup()
   const glossary = "Peace | Paix | Paz"
   const host = await t.mutation(create, { title: "A", glossary })
   const tab = { code: host.code, tab: crypto.randomUUID() }
@@ -312,7 +318,7 @@ test("glossary and counts are host-only and listener tabs move languages and age
   expect(await t.run((ctx) => ctx.db.query("listeners").first())).toBeNull()
 })
 test("invalid glossary entries fail at room creation", async () => {
-  const t = setup()
+  const t = await setup()
   for (const glossary of ["a|b", "a|b|c\nA|d|e", "a|b|3:16", "a| |c"])
     await expect(t.mutation(create, { title: "A", glossary })).rejects.toThrow(
       /unique English/
@@ -320,7 +326,7 @@ test("invalid glossary entries fail at room creation", async () => {
 })
 
 test("only the host can curate five teachings and release them after the service", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(create, { title: "Study", study: true })
   const key = { code: host.code }
   const mark = { ...host, sequence: 1, include: true }
@@ -372,7 +378,17 @@ test("connected study shares earlier excerpts, scopes access and caps questions"
   )
   vi.stubGlobal("fetch", request)
   try {
-    const t = setup()
+    const t = await setup()
+    const churchId = (await t.query(api.rooms.hostProfile))!.churchId!
+    await t.run((ctx) =>
+      ctx.db.insert("guides", {
+        churchId,
+        title: "A",
+        date: 1,
+        guide: [],
+        earlierReferences: [],
+      })
+    )
     const host = await t.mutation(create, {
       title: "B",
       partnerStudy: true,
@@ -399,8 +415,8 @@ test("connected study shares earlier excerpts, scopes access and caps questions"
         .map((c) => c[0])
         .filter((url) => url.includes("supermemory"))
     ).toEqual([
-      "https://api.supermemory.ai/ns/test-series/search",
-      "https://api.supermemory.ai/ns/test-series/document",
+      `https://api.supermemory.ai/ns/test-series-${churchId}/search`,
+      `https://api.supermemory.ai/ns/test-series-${churchId}/document`,
     ])
     for (let i = 0; i < 3; i++)
       expect(await t.action(api.study.ask, args)).toBe("Answer [1]")
@@ -431,7 +447,7 @@ test("partner archive is automatic even for legacy false flags and handles throt
   const request = vi.fn(async () => new Response("", { status: 429 }))
   vi.stubGlobal("fetch", request)
   try {
-    const t = setup()
+    const t = await setup()
     expect((await t.query(api.rooms.settings)).partnerStudy).toBe(true)
     for (const partnerStudy of [false, true]) {
       request.mockClear()
@@ -523,7 +539,17 @@ test("Ask AI resolves scripture follow-ups and scopes automatic archive searches
   })
   vi.stubGlobal("fetch", request)
   try {
-    const t = setup()
+    const t = await setup()
+    const churchId = (await t.query(api.rooms.hostProfile))!.churchId!
+    await t.run((ctx) =>
+      ctx.db.insert("guides", {
+        churchId,
+        title: "Older",
+        date: 1,
+        guide: [],
+        earlierReferences: [],
+      })
+    )
     const host = await t.mutation(create, {
       title: "Sample",
       partnerStudy: true,
@@ -569,7 +595,7 @@ test("Ask AI resolves scripture follow-ups and scopes automatic archive searches
 })
 
 test("guides survive automatic expiry and link earlier shared references without private data", async () => {
-  const t = setup()
+  const t = await setup()
   const first = await t.mutation(create, { title: "First", study: false })
   await t.mutation(publish, { ...first, en: "Read Genesis 2:16." })
   expect(
@@ -626,7 +652,7 @@ test("background study writing reads the transcript, retains all sections and su
   })
   vi.stubGlobal("fetch", request)
   try {
-    const t = setup()
+    const t = await setup()
     const host = await t.mutation(create, { title: "Test" })
     await t.mutation(publish, {
       ...host,
@@ -657,13 +683,15 @@ test("background study writing reads the transcript, retains all sections and su
 })
 
 test("connections compare the earlier study and practice without copying captions into the preview", async () => {
-  const t = setup()
+  const t = await setup()
+  const churchId = (await t.query(api.rooms.hostProfile))!.churchId!
   const id = await t.run(async (ctx) => {
     const shared = {
       guide: [{ sequence: 1, en: "Faith and trust" }],
       earlierReferences: ["John 3:16"],
     }
     await ctx.db.insert("guides", {
+      churchId,
       ...shared,
       title: "Older",
       date: 1,
@@ -673,6 +701,7 @@ test("connections compare the earlier study and practice without copying caption
       },
     })
     return ctx.db.insert("guides", {
+      churchId,
       ...shared,
       title: "Later",
       date: 2,
@@ -694,7 +723,7 @@ test("connections compare the earlier study and practice without copying caption
 })
 
 test("questions prioritize a matching translated excerpt beyond the first five highlights", async () => {
-  const t = setup()
+  const t = await setup()
   const code = await t.run((ctx) =>
     ctx.db.insert("guides", {
       title: "Test",
@@ -718,10 +747,12 @@ test("questions prioritize a matching translated excerpt beyond the first five h
 })
 
 test("an existing guide gains links as related sermons are published", async () => {
-  const t = setup()
+  const t = await setup()
+  const churchId = (await t.query(api.rooms.hostProfile))!.churchId!
   const add = (date: number, en: string) =>
     t.run((ctx) =>
       ctx.db.insert("guides", {
+        churchId,
         title: "Service",
         date,
         guide: [{ sequence: 1, en }],
@@ -750,10 +781,12 @@ test("an existing guide gains links as related sermons are published", async () 
 })
 
 test("connections show the matching excerpts in French and fall back together to English", async () => {
-  const t = setup()
+  const t = await setup()
+  const churchId = (await t.query(api.rooms.hostProfile))!.churchId!
   const id = await t.run(async (ctx) => {
     const add = (date: number, en: string, fr: string) =>
       ctx.db.insert("guides", {
+        churchId,
         title: "Guide",
         date,
         guide: [{ sequence: 1, en, fr }],
@@ -776,7 +809,7 @@ test("connections show the matching excerpts in French and fall back together to
 })
 
 test("private live captions become searchable passages beyond the sample after expiry", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(create, { title: "A" })
   const search = (words: string) =>
     t.query(api.study.discover, {
@@ -851,7 +884,7 @@ test("a durable guide includes unsampled evidence and indexes every language in 
     })
   })
   try {
-    const t = setup()
+    const t = await setup()
     const host = await t.mutation(create, { title: "Study" })
     for (let i = 1; i <= 155; i++) {
       await t.mutation(publish, {
@@ -882,7 +915,7 @@ test("a durable guide includes unsampled evidence and indexes every language in 
 })
 
 test("a comparison cites the exact passages of two different services with surrounding context", async () => {
-  const t = setup()
+  const t = await setup()
   const ids = []
   for (const title of ["First service", "Second service"]) {
     const host = await t.mutation(create, { title })
@@ -932,9 +965,11 @@ test("a comparison cites the exact passages of two different services with surro
 })
 
 test("older public guides are indexed once without inventing missing captions", async () => {
-  const t = setup()
+  const t = await setup()
+  const churchId = (await t.query(api.rooms.hostProfile))!.churchId!
   const guideId = await t.run((ctx) =>
     ctx.db.insert("guides", {
+      churchId,
       title: "Old",
       date: 1,
       guide: [{ sequence: 20, en: "Courage" }],
@@ -953,15 +988,62 @@ test("older public guides are indexed once without inventing missing captions", 
   ).toBeUndefined()
 })
 
+test("demo visibility follows the church across sessions, public listings and search", async () => {
+  const guest = convexTest(schema, modules)
+  rateLimiter.register(guest)
+  workflow.register(guest)
+  const host = (subject: string) =>
+    guest.withIdentity({ subject, client_id: "client_test_app" })
+  const alice = host("a"),
+    bob = host("b")
+  for (const user of [alice, bob])
+    await user.mutation(api.rooms.saveChurch, { name: "Church" })
+  const a = (await alice.query(api.rooms.hostProfile))!.churchId!
+  const b = (await bob.query(api.rooms.hostProfile))!.churchId!
+  const paginationOpts = { numItems: 20, cursor: null }
+  const list = async (churchId: typeof a) =>
+    (
+      await guest.query(api.study.library, {
+        churchId,
+        demo: true,
+        paginationOpts,
+      })
+    ).page
+  const search = async (churchId: typeof a) =>
+    (
+      await guest.query(api.study.discover, {
+        churchId,
+        words: "faith",
+        paginationOpts,
+      })
+    ).page
+  const toggle = api.study.setDemoVisibility
+  await expect(guest.mutation(toggle, { visible: true })).rejects.toThrow(
+    /Sign in/
+  )
+  expect(await list(a)).toEqual([])
+  await alice.mutation(toggle, { visible: true })
+  expect((await host("a").query(api.rooms.hostProfile))?.showDemos).toBe(true)
+  expect(await list(a)).toHaveLength(5)
+  expect(await list(b)).toEqual([])
+  expect((await search(a)).length).toBeGreaterThan(0)
+  expect(await search(b)).toEqual([])
+  await bob.mutation(toggle, { visible: true })
+  await alice.mutation(toggle, { visible: false })
+  expect(await list(a)).toEqual([])
+  expect(await search(a)).toEqual([])
+  expect(await list(b)).toHaveLength(5)
+})
+
 test("faith demos are shared, searchable and separate from recorded services", async () => {
-  const t = setup()
+  const t = await setup()
   const paginationOpts = { numItems: 30, cursor: null }
   const host = await t.mutation(create, { title: "Real service" })
   await t.mutation(publish, { ...host, en: "Faith" })
   await t.mutation(end, host)
   await t.finishAllScheduledFunctions(vi.runAllTimers)
-  await t.mutation(api.study.seedFaith, {})
-  await t.mutation(api.study.seedFaith, {})
+  await t.mutation(api.study.setDemoVisibility, { visible: true })
+  await t.mutation(api.study.setDemoVisibility, { visible: true })
   const { page } = await t.query(api.study.library, {
     demo: true,
     paginationOpts,
@@ -971,7 +1053,7 @@ test("faith demos are shared, searchable and separate from recorded services", a
   expect(services.page.map((g) => g.title)).toEqual(["Real service"])
   expect(
     (await t.query(api.study.detail, { id: services.page[0].id }))?.links
-  ).toEqual([])
+  ).toHaveLength(5)
   for (const { id } of page) {
     const g = await t.query(api.study.detail, { id })
     expect(g?.demo).toBeTruthy()
@@ -997,6 +1079,11 @@ test("faith demos are shared, searchable and separate from recorded services", a
     paginationOpts,
   })
   expect(hits.page.map((h) => h.title)).toEqual(["Real service"])
+  const combined = await t.query(api.study.discover, {
+    words: "faith",
+    paginationOpts,
+  })
+  expect(new Set(combined.page.map((h) => h.guideId)).size).toBe(6)
   const evidence = await t.mutation(internal.study.reserve, {
     code: page[4].id,
     lang: "en",
@@ -1009,8 +1096,8 @@ test("faith demos are shared, searchable and separate from recorded services", a
 })
 
 test("demo archival sends five multilingual studies to an isolated namespace only once", async () => {
-  const t = setup()
-  await t.mutation(api.study.seedFaith, {})
+  const t = await setup()
+  await t.mutation(api.study.setDemoVisibility, { visible: true })
   vi.stubEnv("SUPERMEMORY_API_KEY", "test")
   vi.stubEnv("SERMON_NAMESPACE", "live-services")
   const documents = new Set<string>()
@@ -1022,8 +1109,8 @@ test("demo archival sends five multilingual studies to an isolated namespace onl
   })
   vi.stubGlobal("fetch", request)
   try {
-    await t.mutation(api.study.seedFaith, {})
-    await t.mutation(api.study.seedFaith, {})
+    await t.mutation(api.study.setDemoVisibility, { visible: true })
+    await t.mutation(api.study.setDemoVisibility, { visible: true })
     await t.finishAllScheduledFunctions(vi.runAllTimers)
     await t.mutation(internal.study.retryFaithArchive, {})
     await t.finishAllScheduledFunctions(vi.runAllTimers)
@@ -1043,7 +1130,7 @@ test("demo archival sends five multilingual studies to an isolated namespace onl
 })
 
 test("the faith series refreshes existing samples and their search rows without breaking bookmarks", async () => {
-  const t = setup()
+  const t = await setup()
   const id = await t.run(async (ctx) => {
     const guideId = await ctx.db.insert("guides", {
       demo: true,
@@ -1072,9 +1159,8 @@ test("the faith series refreshes existing samples and their search rows without 
     expectedDate
   )
   expect(
-    (await t.query(api.study.library, { demo: true, paginationOpts })).page[0]
-      .date
-  ).toBe(expectedDate)
+    (await t.query(api.study.library, { demo: true, paginationOpts })).page
+  ).toEqual([])
   expect(
     (
       await t.query(api.study.discover, {
@@ -1084,8 +1170,8 @@ test("the faith series refreshes existing samples and their search rows without 
       })
     ).page[0].date
   ).toBe(expectedDate)
-  await t.mutation(api.study.seedFaith, {})
-  await t.mutation(api.study.seedFaith, {})
+  await t.mutation(api.study.setDemoVisibility, { visible: true })
+  await t.mutation(api.study.setDemoVisibility, { visible: true })
   const g = await t.query(api.study.detail, { id })
   expect(g).toMatchObject({
     title: "Beyond the Voice Note",
@@ -1119,11 +1205,13 @@ test("the faith series refreshes existing samples and their search rows without 
   ).toHaveLength(1)
 })
 
-test("Recent interleaves samples and services across pages and honors the demo toggle", async () => {
-  const t = setup()
-  await t.mutation(api.study.seedFaith, {})
+test("Library keeps sample pagination separate from church services and honors the demo toggle", async () => {
+  const t = await setup()
+  const churchId = (await t.query(api.rooms.hostProfile))!.churchId!
+  await t.mutation(api.study.setDemoVisibility, { visible: true })
   const id = await t.run((ctx) =>
     ctx.db.insert("guides", {
+      churchId,
       title: "Sunday evening",
       date: Date.UTC(2026, 11, 15),
       guide: [{ sequence: 1, en: "Faith carries a friend" }],
@@ -1131,18 +1219,16 @@ test("Recent interleaves samples and services across pages and honors the demo t
     })
   )
   const first = await t.query(api.study.library, {
-    demo: "all",
+    demo: true,
     paginationOpts: { numItems: 2, cursor: null },
   })
-  expect(first.page.map((g) => g.title)).toEqual([
-    "Beyond the Voice Note",
-    "Sunday evening",
-  ])
+  expect(first.page).toHaveLength(2)
+  expect(first.page.every((g) => g.demo)).toBe(true)
   const rest = await t.query(api.study.library, {
-    demo: "all",
+    demo: true,
     paginationOpts: { numItems: 10, cursor: first.continueCursor },
   })
-  expect(rest.page).toHaveLength(4)
+  expect(rest.page).toHaveLength(3)
   expect(rest.page.every((g) => g.demo && g.date < first.page[1].date)).toBe(
     true
   )
@@ -1151,20 +1237,17 @@ test("Recent interleaves samples and services across pages and honors the demo t
     paginationOpts: { numItems: 10, cursor: null },
   })
   expect(services.page.map((g) => g.id)).toEqual([id])
-  expect(
-    (await t.query(api.study.detail, { id, includeDemos: true }))?.links
-  ).toHaveLength(5)
-  expect(
-    (await t.query(api.study.detail, { id, includeDemos: false }))?.links
-  ).toEqual([])
+  expect((await t.query(api.study.detail, { id }))?.links).toHaveLength(5)
+  await t.mutation(api.study.setDemoVisibility, { visible: false })
+  expect((await t.query(api.study.detail, { id }))?.links).toEqual([])
 })
 
 test("the preaching script links Scripture and all five samples after a simulated service", async () => {
   const { default: script } =
     await import("../sermons/whos-carrying-your-corner.md?raw")
-  const t = setup()
+  const t = await setup()
   vi.setSystemTime(Date.UTC(2026, 11, 27, 10))
-  await t.mutation(api.study.seedFaith, {})
+  await t.mutation(api.study.setDemoVisibility, { visible: true })
   const host = await t.mutation(create, {
     title: "Who’s Carrying Your Corner?",
   })
@@ -1176,13 +1259,12 @@ test("the preaching script links Scripture and all five samples after a simulate
   await t.mutation(end, host)
   await t.finishAllScheduledFunctions(vi.runAllTimers)
   const { page } = await t.query(api.study.library, {
-    demo: "all",
+    demo: false,
     paginationOpts: { numItems: 12, cursor: null },
   })
   expect(page[0].title).toBe("Who’s Carrying Your Corner?")
   const guide = await t.query(api.study.detail, {
     id: page[0].id,
-    includeDemos: true,
   })
   expect(guide?.earlierReferences).toEqual(
     expect.arrayContaining([
@@ -1196,7 +1278,7 @@ test("the preaching script links Scripture and all five samples after a simulate
 })
 
 test("service titles translate once and persist even if the guide publishes first", async () => {
-  const t = setup()
+  const t = await setup()
   vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "test-account")
   vi.stubEnv("CLOUDFLARE_API_TOKEN", "test")
   const request = vi.fn(async (_url: string, init: RequestInit) => {
@@ -1238,4 +1320,263 @@ test("service titles translate once and persist even if the guide publishes firs
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
   }
+})
+
+test("only the signed-in owner can resume, publish or manage private history", async () => {
+  const guest = convexTest(schema, modules)
+  rateLimiter.register(guest)
+  workflow.register(guest)
+  const owner = guest.withIdentity({
+    client_id: "client_test_app",
+    subject: "one",
+  })
+  const other = guest.withIdentity({
+    client_id: "client_test_app",
+    subject: "two",
+  })
+  await expect(guest.mutation(create, { title: "Test" })).rejects.toThrow(
+    /Sign in/
+  )
+  await owner.mutation(api.rooms.saveChurch, { name: "Test Church" })
+  const host = await owner.mutation(create, { title: "Test" })
+  const code = { code: host.code }
+  expect(await owner.query(api.rooms.resume, code)).toBe(host.hostKey)
+  expect(await other.query(api.rooms.resume, code)).toBeNull()
+  expect(await other.query(api.rooms.myServices)).toEqual([])
+  expect(await owner.query(api.rooms.myServices)).toMatchObject([code])
+  for (const outsider of [guest, other]) {
+    await expect(
+      outsider.mutation(publish, { ...host, en: "Test" })
+    ).rejects.toThrow(/host/)
+    await expect(outsider.mutation(end, host)).rejects.toThrow(/host/)
+  }
+  await owner.mutation(end, host)
+  const paginationOpts = { numItems: 10, cursor: null }
+  const history = () => owner.query(api.rooms.archive, { paginationOpts })
+  const record = (await history()).page[0]
+  const note = { id: record._id, note: "Private feedback" }
+  await owner.mutation(api.rooms.saveNote, note)
+  await expect(other.mutation(api.rooms.saveNote, note)).rejects.toThrow(
+    /unavailable/
+  )
+  await expect(
+    guest.query(api.rooms.archive, { paginationOpts })
+  ).rejects.toThrow(/Sign in/)
+  expect(
+    (await other.query(api.rooms.archive, { paginationOpts })).page
+  ).toEqual([])
+  expect(await guest.query(watch, code)).toMatchObject({
+    ended: true,
+    guideId: record.guideId,
+  })
+  expect(JSON.stringify(await guest.query(watch, code))).not.toContain(
+    note.note
+  )
+  await guest.finishAllScheduledFunctions(vi.runAllTimers)
+  expect(await guest.query(watch, code)).toBeNull()
+  expect((await history()).page).toMatchObject([{ note: note.note }])
+})
+
+test("WorkOS discovery uses the environment ID while host access requires this app", async () => {
+  const config = (await import("../convex/auth.config")).default
+  const issuer =
+    "https://api.workos.com/user_management/client_test_environment"
+  expect(config.providers).toContainEqual(
+    expect.objectContaining({
+      issuer,
+      jwks: "https://api.workos.com/sso/jwks/client_test_environment",
+      algorithm: "RS256",
+    })
+  )
+  const backend = convexTest(schema, modules)
+  rateLimiter.register(backend)
+  const account = { issuer, subject: "one" }
+  const owner = backend.withIdentity({
+    ...account,
+    client_id: "client_test_app",
+  })
+  expect(await owner.query(api.rooms.hostProfile)).toEqual({
+    churchName: null,
+    showDemos: false,
+  })
+  await owner.mutation(api.rooms.saveChurch, { name: "Test Church" })
+  const room = await owner.mutation(create, { title: "Test" })
+  for (const other of [
+    backend.withIdentity(account),
+    backend.withIdentity({ ...account, client_id: "client_other" }),
+  ]) {
+    expect(await other.query(api.rooms.hostProfile)).toBeNull()
+    await expect(other.query(api.rooms.myServices)).rejects.toThrow(/Sign in/)
+    await expect(other.mutation(end, room)).rejects.toThrow(/host/)
+  }
+})
+
+test("church onboarding is private per host and preserves public service attribution", async () => {
+  const guest = convexTest(schema, modules)
+  rateLimiter.register(guest)
+  workflow.register(guest)
+  const alice = guest.withIdentity({
+    subject: "a",
+    client_id: "client_test_app",
+  })
+  const bob = guest.withIdentity({ subject: "b", client_id: "client_test_app" })
+  const save = api.rooms.saveChurch
+  await expect(guest.mutation(save, { name: "Test" })).rejects.toThrow(
+    /Sign in/
+  )
+  await expect(alice.mutation(create, { title: "Test" })).rejects.toThrow(
+    /church name/
+  )
+  for (const name of ["   ", "x".repeat(101)])
+    await expect(alice.mutation(save, { name })).rejects.toThrow(/church name/)
+  await alice.mutation(save, { name: "  First   Church  " })
+  expect(await alice.query(api.rooms.hostProfile)).toMatchObject({
+    churchName: "First Church",
+  })
+  expect(await bob.query(api.rooms.hostProfile)).toEqual({
+    churchName: null,
+    showDemos: false,
+  })
+  await bob.mutation(save, { name: "Second Church" })
+  const host = await alice.mutation(create, { title: "Test" })
+  await alice.mutation(save, { name: "Updated Church" })
+  const next = await alice.mutation(create, { title: "Next" })
+  expect((await guest.query(watch, { code: next.code }))?.churchName).toBe(
+    "Updated Church"
+  )
+  expect((await guest.query(watch, { code: host.code }))?.churchName).toBe(
+    "First Church"
+  )
+  expect(await bob.query(api.rooms.hostProfile)).toMatchObject({
+    churchName: "Second Church",
+  })
+  await alice.mutation(end, host)
+  const library = await guest.query(api.study.library, {
+    churchId: (await alice.query(api.rooms.hostProfile))!.churchId!,
+    paginationOpts: { numItems: 10, cursor: null },
+  })
+  expect(library.page[0].churchName).toBe("First Church")
+  const detail = await guest.query(api.study.detail, { id: library.page[0].id })
+  expect(detail?.churchName).toBe("First Church")
+  expect(detail).not.toHaveProperty("owner")
+})
+
+test("same-name churches have separate libraries, search and owner-only sermon controls", async () => {
+  const guest = convexTest(schema, modules)
+  rateLimiter.register(guest)
+  workflow.register(guest)
+  const alice = guest.withIdentity({
+    subject: "a",
+    client_id: "client_test_app",
+  })
+  const bob = guest.withIdentity({ subject: "b", client_id: "client_test_app" })
+  const paginationOpts = { cursor: null, numItems: 10 }
+  for (const host of [alice, bob])
+    await host.mutation(api.rooms.saveChurch, { name: "Same" })
+  const churchId = (await alice.query(api.rooms.hostProfile))!.churchId!
+  const room = await alice.mutation(create, { title: "First" })
+  await alice.mutation(publish, { ...room, en: "Faith and hope" })
+  await alice.mutation(end, room)
+  const guideId = (await guest.query(watch, { code: room.code }))!.guideId!
+  vi.advanceTimersByTime(50)
+  const other = await bob.mutation(create, { title: "Second" })
+  await bob.mutation(publish, { ...other, en: "Faith and hope" })
+  await bob.mutation(end, other)
+  await vi.advanceTimersByTimeAsync(1)
+  await guest.finishInProgressScheduledFunctions()
+  await expect(
+    guest.query(api.study.library, { paginationOpts })
+  ).rejects.toThrow(/Sign in/)
+  await expect(
+    guest.query(api.study.discover, { words: "faith", paginationOpts })
+  ).rejects.toThrow(/Sign in/)
+  expect(
+    (
+      await guest.query(api.study.library, { churchId, paginationOpts })
+    ).page.map((g) => g.title)
+  ).toEqual(["First"])
+  expect(
+    (await bob.query(api.study.library, { paginationOpts })).page.map(
+      (g) => g.title
+    )
+  ).toEqual(["Second"])
+  const search = () =>
+    guest.query(api.study.discover, {
+      churchId,
+      paginationOpts,
+      words: "faith",
+    })
+  expect((await search()).page.map((line) => line.guideId)).toEqual([guideId])
+  const detail = () => guest.query(api.study.detail, { id: guideId })
+  expect((await detail())?.links).toEqual([])
+  for (const outsider of [guest, bob]) {
+    await expect(
+      outsider.mutation(api.rooms.renameSermon, { guideId, title: "Bad" })
+    ).rejects.toThrow()
+    await expect(
+      outsider.mutation(api.rooms.deleteSermon, { guideId })
+    ).rejects.toThrow()
+  }
+  await expect(
+    alice.mutation(api.rooms.renameSermon, { guideId, title: " " })
+  ).rejects.toThrow()
+  await alice.mutation(api.rooms.renameSermon, {
+    guideId,
+    title: " New title ",
+  })
+  expect((await detail())?.title).toBe("New title")
+  expect(
+    (await alice.query(api.rooms.archive, { paginationOpts })).page[0].title
+  ).toBe("New title")
+  expect((await search()).page[0].title).toBe("New title")
+  await alice.mutation(api.rooms.deleteSermon, { guideId })
+  expect(await detail()).toBeNull()
+  expect(await guest.query(watch, { code: room.code })).toBeNull()
+  expect((await search()).page).toEqual([])
+  expect(
+    (await alice.query(api.rooms.archive, { paginationOpts })).page
+  ).toEqual([])
+  await guest.finishAllScheduledFunctions(vi.runAllTimers)
+  expect(
+    await guest.run((ctx) =>
+      ctx.db
+        .query("transcript")
+        .withIndex("by_guide_sequence", (q) => q.eq("guideId", guideId))
+        .first()
+    )
+  ).toBeNull()
+  expect(
+    (await bob.query(api.study.library, { paginationOpts })).page[0].title
+  ).toBe("Second")
+})
+
+test("church migration only attaches guides backed by an ownership record", async () => {
+  const t = await setup()
+  const host = await t.mutation(create, { title: "Owned" })
+  await t.mutation(publish, { ...host, en: "Hope" })
+  await t.mutation(end, host)
+  const id = (await t.query(watch, { code: host.code }))!.guideId!
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  const legacy = await t.run(async (ctx) => {
+    await ctx.db.patch("guides", id, { churchId: undefined })
+    return ctx.db.insert("guides", {
+      churchName: "Test Church",
+      title: "Old",
+      date: 1,
+      earlierReferences: [],
+      guide: [],
+    })
+  })
+  await t.mutation(internal.rooms.attachChurches, {})
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  const paginationOpts = { cursor: null, numItems: 10 }
+  expect(
+    (await t.query(api.study.library, { paginationOpts })).page.map((g) => g.id)
+  ).toEqual([id])
+  expect(
+    (await t.query(api.study.detail, { id: legacy }))?.churchId
+  ).toBeUndefined()
+  await expect(
+    t.mutation(api.rooms.deleteSermon, { guideId: legacy })
+  ).rejects.toThrow(/owner/)
 })

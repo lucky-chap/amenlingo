@@ -1,116 +1,161 @@
 "use client"
 
 import { useState } from "react"
-import { useRouter } from "next/navigation"
-import { ArrowRight, Radio } from "lucide-react"
-import { useConvexConnectionState, useMutation, useQuery } from "convex/react"
+import { ChurchForm } from "./church-form"
+import Link from "next/link"
+import { ArrowUpRight, Plus, Church } from "lucide-react"
+import { useQuery, useMutation } from "convex/react"
 import { api } from "@/convex/_generated/api"
+import { HostLoading } from "./host-loading"
 
-import { HostSettings } from "@/components/host-settings"
-import { serviceError } from "@/lib/service"
-
-export default function CreateService() {
-  const router = useRouter()
-  const settings = useQuery(api.rooms.settings)
-  const create = useMutation(api.rooms.create)
-  const { isWebSocketConnected } = useConvexConnectionState()
-
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState("")
+export default function Dashboard() {
+  const profile = useQuery(api.rooms.hostProfile)
+  const [share, setShare] = useState("")
+  const [editing, setEditing] = useState(false)
+  const services = useQuery(api.rooms.myServices)
+  const setVisibility = useMutation(api.study.setDemoVisibility)
+  const [saving, setSaving] = useState(false)
+  const [failed, setFailed] = useState(false)
+  if (!services || !profile?.churchName)
+    return <HostLoading message="Finding your live services…" />
+  const churchPath = "/church/" + profile.churchId
+  if (editing)
+    return (
+      <ChurchForm
+        initial={profile.churchName}
+        onClose={() => setEditing(false)}
+      />
+    )
   return (
-    <section className="create card">
-      <Radio size={30} className="accent" />
-      <h1>Host a service</h1>
-      <p>
-        Share a code with your congregation, then speak or type captions in
-        English.
-      </p>
-      <form
-        onSubmit={async (event) => {
-          event.preventDefault()
-          const data = new FormData(event.currentTarget)
-          const title = String(data.get("title"))
-          if (!title.trim()) return setError("Give your service a name.")
-          setBusy(true)
-          try {
-            const glossary = String(data.get("glossary") ?? "").trim()
-            const { code, hostKey } = await create({
-              title,
-              ...(settings?.titleTranslation && { translateTitle: true }),
-              ...(glossary && { glossary }),
-            })
-            sessionStorage.setItem("host-" + code, hostKey)
-
-            router.replace("/host/" + code)
-          } catch (err) {
-            setError(
-              serviceError(
-                err,
-                "Could not start the service. Check your connection and allow tab storage."
-              )
-            )
-            setBusy(false)
-          }
-        }}
-      >
-        <HostSettings />
-        <label>
-          Service name
-          <input
-            name="title"
-            maxLength={80}
-            required
-            defaultValue="Sunday service"
-          />
-        </label>
-        <p className="muted">
-          Cloudflare AI translates English into French and Spanish.
-        </p>
-        <details>
-          <summary>Translation glossary</summary>
-          <label>
-            English | French | Spanish
-            <textarea
-              name="glossary"
-              maxLength={5000}
-              rows={4}
-              placeholder="Holy Spirit | Saint-Esprit | Espíritu Santo"
-            />
-          </label>
-          <p className="muted">
-            One row per term, up to 30. Applies to automatic translations in
-            this service. Review wording with a fluent speaker.
-          </p>
-        </details>
-        <div className="publication">
-          <strong>Every service has a public study guide</strong>
-          <p>
-            Anyone can read the title, full published transcript, available
-            translations and Scripture references after the service, even after
-            the room expires. Guides stay in the library. When configured,
-            Cloudflare translates the title and writes the study and Supermemory
-            indexes multilingual passages for future searches. Get permission
-            from speakers before starting.
-          </p>
+    <section className="host-overview">
+      <div className="host-heading">
+        <div>
+          <div className="church-heading">
+            <Church size={18} aria-hidden="true" />
+            <bdi>{profile.churchName}</bdi>
+            <button
+              type="button"
+              className="text-link"
+              onClick={() => setEditing(true)}
+            >
+              Edit name
+            </button>
+          </div>
+          <h1>Your services</h1>
         </div>
-        <button
-          className="primary"
-          disabled={busy || !settings || !isWebSocketConnected}
-        >
-          {busy
-            ? "Creating…"
-            : settings && isWebSocketConnected
-              ? "Create service"
-              : "Connecting…"}{" "}
-          <ArrowRight size={18} />
-        </button>
-        {error && <p role="alert">{error}</p>}
-      </form>
-      <p className="muted">
-        Keep this tab open to stay in control. Anyone with the code can read the
-        latest 24 captions and play recent audio. The room expires six hours
-        after creation.
-      </p>
+        <Link className="button primary" href="/host/new">
+          <Plus size={18} />
+          New service
+        </Link>
+      </div>
+      <div className="card">
+        <h2>Live now</h2>
+        {!services.length ? (
+          <p>
+            No services are live. Start one to get a listener link and QR code.
+          </p>
+        ) : (
+          services.map((service) => (
+            <Link
+              key={service.code}
+              className="host-entry"
+              href={"/host/" + service.code}
+            >
+              <span>
+                <strong>{service.title}</strong>
+                <br />
+                {service.code} · Started{" "}
+                {new Date(service.date).toLocaleTimeString([], {
+                  hour: "numeric",
+                  minute: "2-digit",
+                })}
+              </span>
+              <span className="text-link">
+                Resume <ArrowUpRight size={16} />
+              </span>
+            </Link>
+          ))
+        )}
+      </div>
+      <div className="host-cards">
+        <div className="card">
+          <h2>My archive</h2>
+          <p>
+            Review past services and keep private notes alongside each public
+            study guide.
+          </p>
+          <Link className="text-link" href="/host/archive">
+            Open archive →
+          </Link>
+        </div>
+        <div className="card">
+          <h2>Church library</h2>
+          <Link className="text-link" href="/host/library">
+            Manage sermons →
+          </Link>
+          <div className="actions">
+            <Link className="text-link" href={churchPath}>
+              Public church page ↗
+            </Link>
+            <button
+              className="outline"
+              onClick={async () => {
+                const url = location.origin + churchPath
+                try {
+                  await navigator.clipboard.writeText(url)
+                  setShare("copied")
+                  setTimeout(() => setShare(""), 2000)
+                } catch {
+                  setShare(url)
+                }
+              }}
+            >
+              {share === "copied" ? "Copied" : "Copy church link"}
+            </button>
+          </div>
+          {share && share !== "copied" && (
+            <input
+              aria-label="Church link"
+              readOnly
+              value={share}
+              onFocus={(e) => e.target.select()}
+            />
+          )}
+          <p>
+            Show demo sermons in your library and on your public church page.
+          </p>
+          <button
+            className="outline"
+            role="switch"
+            aria-label="Show demo sermons"
+            aria-checked={profile.showDemos}
+            disabled={saving}
+            onClick={async () => {
+              setSaving(true)
+              setFailed(false)
+              try {
+                await setVisibility({ visible: !profile.showDemos })
+              } catch {
+                setFailed(true)
+              } finally {
+                setSaving(false)
+              }
+            }}
+          >
+            <span aria-hidden="true" className="demo-switch" />
+            {saving
+              ? "Saving…"
+              : profile.showDemos
+                ? "Demo sermons on"
+                : "Demo sermons off"}
+          </button>
+          {failed && (
+            <p role="alert">
+              Couldn’t update demo visibility. Please try again.
+            </p>
+          )}
+        </div>
+      </div>
     </section>
   )
 }

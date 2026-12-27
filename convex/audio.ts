@@ -188,7 +188,7 @@ export const claim = internalMutation({
     const line = room?.captions.find((c) => c.sequence === clip.sequence)
     if (
       !room ||
-      (room.ended && (!room.retainTranscript || line?.[clip.lang])) ||
+      // End closes intake. Already accepted turns keep their original timeout.
       !line ||
       (room.speechUntil ?? 0) <= Date.now() ||
       Date.now() - clip._creationTime > 35000
@@ -223,7 +223,6 @@ export const translated = internalMutation({
       await retainTranslation(ctx, room._id, clip.sequence, clip.lang, text)
     if (
       !room ||
-      room.ended ||
       (room.speechUntil ?? 0) <= Date.now() ||
       !room.captions.some((c) => c.sequence === clip.sequence)
     ) {
@@ -231,21 +230,21 @@ export const translated = internalMutation({
       return false
     }
     await ctx.db.patch("segments", id, { translatedAt: Date.now() })
-    await ctx.db.patch("rooms", room._id, {
-      ...(room.teachings && {
-        teachings: room.teachings.map((c) =>
-          c.sequence === clip.sequence ? { ...c, [clip.lang]: text } : c
-        ),
-      }),
-      ...(room.guide && {
-        guide: room.guide.map((c) =>
-          c.sequence === clip.sequence ? { ...c, [clip.lang]: text } : c
-        ),
-      }),
-      captions: room.captions.map((c) =>
+    const translate = (lines: Doc<"rooms">["captions"]) =>
+      lines.map((c) =>
         c.sequence === clip.sequence ? { ...c, [clip.lang]: text } : c
-      ),
+      )
+    const highlights = {
+      ...(room.teachings && { teachings: translate(room.teachings) }),
+      ...(room.guide && { guide: translate(room.guide) }),
+    }
+    await ctx.db.patch("rooms", room._id, {
+      ...highlights,
+      captions: translate(room.captions),
     })
+    // Publication may have won the race with the last translation.
+    if (room.guideId && (await ctx.db.get("guides", room.guideId)))
+      await ctx.db.patch("guides", room.guideId, highlights)
     return true
   },
 })
@@ -268,8 +267,7 @@ export const preview = internalMutation({
     )
       return false
     const room = await ctx.db.get("rooms", clip.roomId)
-    if (!room || room.ended || (room.speechUntil ?? 0) <= Date.now())
-      return false
+    if (!room || (room.speechUntil ?? 0) <= Date.now()) return false
     await ctx.db.patch("segments", id, {
       inlineMp3: intro,
       playableAt: Date.now(),
@@ -300,8 +298,7 @@ export const append = internalMutation({
     )
       return false
     const room = await ctx.db.get("rooms", clip.roomId)
-    if (!room || room.ended || (room.speechUntil ?? 0) <= Date.now())
-      return false
+    if (!room || (room.speechUntil ?? 0) <= Date.now()) return false
     const file = await ctx.storage.store(wav(pcm))
     await ctx.db.patch("segments", id, {
       parts: [...parts, file],
@@ -330,7 +327,7 @@ export const complete = internalMutation({
     if (!clip || clip.status !== "generating" || clip.attempts !== attempt)
       return null
     const room = await ctx.db.get("rooms", clip.roomId)
-    if (room && !room.ended && (room.speechUntil ?? 0) > Date.now() && audio) {
+    if (room && (room.speechUntil ?? 0) > Date.now() && audio) {
       const file = await ctx.storage.store(
         mp3 ? new Blob([audio], { type: "audio/mpeg" }) : wav(audio)
       )
@@ -345,7 +342,7 @@ export const complete = internalMutation({
       !clip.inlineMp3 &&
       !clip.parts?.length &&
       room &&
-      !room.ended &&
+      (room.speechUntil ?? 0) > Date.now() &&
       attempt < 2
     ) {
       await ctx.db.patch("segments", id, { status: "queued" })

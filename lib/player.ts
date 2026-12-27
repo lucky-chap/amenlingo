@@ -23,6 +23,7 @@ type Source = {
 }
 type Mode = "off" | "paused" | "playing" | "buffering" | "blocked"
 export type Playback = {
+  settledThrough?: number
   interpreting?: boolean
   turn?: number
   mode: Mode
@@ -240,7 +241,10 @@ export class Player {
         ? undefined
         : (current?.sequence ??
           (this.part || this.downloads[0]?.index ? next?.sequence : undefined))
+    const settledThrough =
+      !current && !this.downloads.length && !this.part ? this.cursor : undefined
     if (
+      this.state.settledThrough === settledThrough &&
       !!this.state.interpreting === interpreting &&
       this.state.turn === turn &&
       this.state.mode === mode &&
@@ -249,6 +253,7 @@ export class Player {
     )
       return
     this.state = {
+      settledThrough,
       interpreting,
       turn,
       mode,

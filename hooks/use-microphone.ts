@@ -99,7 +99,11 @@ export function useMicrophone(code: string, hostKey: string) {
   return {
     start,
     stop: () => active.current?.stop(),
-    shutdown: () => active.current?.stop(true),
+    shutdown: async () => {
+      const session = active.current
+      session?.stop()
+      await session?.finished
+    },
     status,
     stats,
     listening,

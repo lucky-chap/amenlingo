@@ -6,7 +6,7 @@ Follow the [five-step checklist](TODO.md#fastest-path-to-the-finish-line) in ord
 
 ## Feature backlog
 
-- [ ] Move the multilingual demo visibility control from Recent to the church dashboard when it becomes available.
+- [x] Save demo visibility per church on the dashboard and include enabled demos in the host and public libraries with one search per page.
 
 - [ ] Reuse church settings across services, including branding, a permanent QR code, a stable join link and saved glossary terms.
 - [ ] Prepare sermon titles, preacher names, outlines and biblical vocabulary before going live.

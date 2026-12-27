@@ -12,7 +12,7 @@ import {
 } from "../lib/scripture"
 import type { Caption, Language } from "../lib/service"
 import { workersConfigured, workersChat } from "./providers"
-import { v } from "convex/values"
+import { ConvexError, v } from "convex/values"
 import {
   paginationResultValidator,
   paginationOptsValidator,
@@ -36,7 +36,7 @@ import {
 } from "./_generated/server"
 import { internal } from "./_generated/api"
 import { textFields, earlierGuide, language, titleTranslations } from "./schema"
-import { findRoom, limiter } from "./access"
+import { findRoom, limiter, findChurch, hostId, visibleRelated } from "./access"
 import type { Doc, Id } from "./_generated/dataModel"
 import { highlights } from "../lib/study"
 
@@ -47,6 +47,15 @@ import { faithDemos } from "../lib/faith-demos"
 const demoNamespace = "sermonbridge-faith-demo-v2"
 const namespaceFor = (demo?: boolean) =>
   demo ? demoNamespace : env.SERMON_NAMESPACE
+function archiveNamespace(guide: Doc<"guides">) {
+  if (
+    !guide.studyNamespace ||
+    guide.studyNamespace !== namespaceFor(guide.demo)
+  )
+    return
+  if (guide.demo) return demoNamespace
+  if (guide.churchId) return guide.studyNamespace + "-" + guide.churchId
+}
 const idArgs = { id: v.id("guides"), roomId: v.optional(v.id("rooms")) }
 type Earlier = { title: string; date: number; text: string }
 function excerpts(
@@ -75,15 +84,11 @@ export const source = internalQuery({
   args: idArgs,
   handler: async (ctx, { id }) => {
     const room = await ctx.db.get(id)
-    if (
-      !room ||
-      !room.studyNamespace ||
-      room.studyNamespace !== namespaceFor(room.demo) ||
-      room.archiveStatus !== "pending"
-    )
-      return null
+    if (!room || room.archiveStatus !== "pending") return null
+    const namespace = archiveNamespace(room)
+    if (!namespace) return null
     return {
-      namespace: room.studyNamespace,
+      namespace,
       demo: room.demo,
       title: room.title,
       date: room.date,
@@ -94,6 +99,7 @@ export const source = internalQuery({
 export const finish = internalMutation({
   args: { ...idArgs, status: v.string(), related: v.array(earlierGuide) },
   handler: async (ctx, { id, roomId, status, related }) => {
+    if (!(await ctx.db.get("guides", id))) return
     await ctx.db.patch(id, { archiveStatus: status, related })
     if (roomId && (await ctx.db.get(roomId)))
       await ctx.db.patch(roomId, { archiveStatus: status, related })
@@ -243,17 +249,19 @@ export const reserve = internalMutation({
             )
             .take(6)
         : []
-    const otherHits = words
-      ? await ctx.db
-          .query("transcript")
-          .withSearchIndex("words", (q) =>
-            q
-              .search("search", words)
-              .eq("published", true)
-              .eq("demo", room.demo)
-          )
-          .take(40)
-      : []
+    const otherHits =
+      words && (room.demo || room.churchId)
+        ? await ctx.db
+            .query("transcript")
+            .withSearchIndex("words", (q) =>
+              q
+                .search("search", words)
+                .eq("published", true)
+                .eq("demo", room.demo)
+                .eq("churchId", room.churchId)
+            )
+            .take(40)
+        : []
     const context = async (line: Doc<"transcript">) => {
       const rows = await ctx.db
         .query("transcript")
@@ -271,6 +279,7 @@ export const reserve = internalMutation({
       const other = await ctx.db.get(line.guideId)
       if (
         !other ||
+        other.churchId !== room.churchId ||
         (!room.demo && other.date >= room.date) ||
         (!matches(focus, [line], lang).length &&
           !matches(focus, [line], "en").length)
@@ -305,11 +314,8 @@ export const reserve = internalMutation({
             .join("\n")
             .slice(0, 3500)
         : fallback,
-      earlier: room.related ?? [],
-      namespace:
-        room.studyNamespace === namespaceFor(room.demo)
-          ? room.studyNamespace
-          : undefined,
+      earlier: await visibleRelated(ctx, room),
+      namespace: archiveNamespace(room),
       date: room.date,
       settings: room.scripture,
       references: room.earlierReferences.slice(-4),
@@ -373,6 +379,12 @@ type Citation = {
   id: Id<"guides">
   sequence?: number
 }
+export const checkHits = internalQuery({
+  args: { id: v.id("guides"), hits: v.array(earlierGuide) },
+  returns: v.array(earlierGuide),
+  handler: async (ctx, { id, hits }) =>
+    visibleRelated(ctx, await ctx.db.get("guides", id), hits),
+})
 export const ask = action({
   args: {
     code: v.string(),
@@ -452,7 +464,10 @@ export const ask = action({
           question,
           sources.date
         )
-        for (const hit of hits) {
+        for (const hit of await ctx.runQuery(internal.study.checkHits, {
+          id: sources.id,
+          hits,
+        })) {
           if (
             sources.earlier.some((item) => item.text === hit.text) ||
             sources.parallels.some((item) => item.date === hit.date)
@@ -572,21 +587,25 @@ function serviceDate(g: Doc<"guides">) {
 export const library = query({
   args: {
     paginationOpts: paginationOptsValidator,
-    demo: v.optional(v.union(v.boolean(), v.literal("all"))),
+    demo: v.optional(v.boolean()),
+    churchId: v.optional(v.id("churches")),
   },
-  handler: async (ctx, { paginationOpts, demo }) => {
+  handler: async (ctx, { paginationOpts, demo, churchId }) => {
     const guides = ctx.db.query("guides")
-    const feed =
-      demo === "all"
-        ? guides.withIndex("by_date")
-        : guides.withIndex("by_demo_date", (q) =>
-            q.eq("demo", demo || undefined)
-          )
+    const church = churchId
+      ? await ctx.db.get("churches", churchId)
+      : await findChurch(ctx, await hostId(ctx))
+    if (!church || (demo && !church.showDemos))
+      return { page: [], isDone: true, continueCursor: "" }
+    const feed = demo
+      ? guides.withIndex("by_demo_date", (q) => q.eq("demo", true))
+      : guides.withIndex("by_church_date", (q) => q.eq("churchId", church._id))
     const result = await feed.order("desc").paginate(paginationOpts)
     return {
       ...result,
       page: result.page.map((g) => ({
         id: g._id,
+        churchName: g.churchName,
         demo: g.demo,
         title: g.title,
         titles: g.titles,
@@ -597,34 +616,41 @@ export const library = query({
   },
 })
 export const detail = query({
-  args: { id: v.string(), includeDemos: v.optional(v.boolean()) },
-  handler: async (ctx, { id, includeDemos }) => {
+  args: { id: v.string() },
+  handler: async (ctx, { id }) => {
     const guideId = ctx.db.normalizeId("guides", id)
     const g = guideId ? await ctx.db.get(guideId) : null
     if (!g) return null
     const guides = ctx.db.query("guides")
-    const past = await (
-      includeDemos
-        ? guides.withIndex("by_date", (q) => q.lt("date", g.date))
-        : guides.withIndex("by_demo_date", (q) =>
-            q.eq("demo", g.demo).lt("date", g.date)
-          )
-    )
-      .order("desc")
-      .take(24)
-    const newer = await (
-      includeDemos
-        ? guides.withIndex("by_date", (q) => q.gte("date", g.date))
-        : guides.withIndex("by_demo_date", (q) =>
-            q.eq("demo", g.demo).gte("date", g.date)
-          )
-    )
-      .order("desc")
-      .take(25)
-    const candidates = [
-      ...newer.filter((row) => row._id !== g._id).slice(0, 24),
-      ...past,
-    ]
+    const candidates: Doc<"guides">[] = []
+    if (g.churchId) {
+      const past = await guides
+        .withIndex("by_church_date", (q) =>
+          q.eq("churchId", g.churchId).lt("date", g.date)
+        )
+        .order("desc")
+        .take(24)
+      const newer = await guides
+        .withIndex("by_church_date", (q) =>
+          q.eq("churchId", g.churchId).gte("date", g.date)
+        )
+        .order("desc")
+        .take(25)
+      candidates.push(
+        ...newer.filter((row) => row._id !== g._id).slice(0, 24),
+        ...past
+      )
+    }
+    if (
+      g.demo ||
+      (g.churchId && (await ctx.db.get("churches", g.churchId))?.showDemos)
+    ) {
+      const samples = await guides
+        .withIndex("by_demo_date", (q) => q.eq("demo", true))
+        .take(8)
+      candidates.push(...samples.filter((row) => row._id !== g._id))
+    }
+    const related = await visibleRelated(ctx, g)
     const references = (row: Doc<"guides">) =>
       [row.scripture?.pin, ...row.earlierReferences].filter(
         (x): x is string => !!x
@@ -694,11 +720,11 @@ export const detail = query({
           (topics.get(b.id)?.score ?? 0) - (topics.get(a.id)?.score ?? 0)
       )
       .slice(0, 6)
-    for (const hit of g.related ?? []) {
+    for (const hit of related) {
       const row = await ctx.db
         .query("guides")
-        .withIndex("by_demo_date", (q) =>
-          q.eq("demo", g.demo).eq("date", hit.date)
+        .withIndex("by_church_date", (q) =>
+          q.eq("churchId", g.churchId).eq("date", hit.date)
         )
         .first()
       if (
@@ -711,6 +737,8 @@ export const detail = query({
     }
     return {
       guideId: g._id,
+      churchId: g.churchId,
+      churchName: g.churchName,
       title: g.title,
       titles: g.titles,
       guide: g.guide,
@@ -731,7 +759,7 @@ export const detail = query({
         code: g._id,
         ask: workersConfigured() && !!g.guide.length,
         status: g.archiveStatus ?? "unavailable",
-        related: g.related ?? [],
+        related,
       },
     }
   },
@@ -826,7 +854,11 @@ export const indexTranscript = internalMutation({
     const anchors = [...(g.anchors ?? [])]
     const seen = new Set(anchors.flatMap((line) => concepts(line.en)))
     for (const line of lines) {
-      await ctx.db.patch(line._id, { guideId, published: true })
+      await ctx.db.patch(line._id, {
+        guideId,
+        churchId: g.churchId,
+        published: true,
+      })
       const themes = concepts(line.en)
       if (themes.some((key) => !seen.has(key))) {
         anchors.push(publicLine(line))
@@ -883,6 +915,7 @@ export const passage = query({
 export const discover = query({
   args: {
     words: v.string(),
+    churchId: v.optional(v.id("churches")),
     collection: v.optional(v.union(v.literal("demo"), v.literal("services"))),
     guideId: v.optional(v.id("guides")),
     paginationOpts: paginationOptsValidator,
@@ -897,7 +930,22 @@ export const discover = query({
       titles: v.optional(titleTranslations),
     })
   ),
-  handler: async (ctx, { words, guideId, collection, paginationOpts }) => {
+  handler: async (
+    ctx,
+    { words, guideId, churchId, collection, paginationOpts }
+  ) => {
+    if (
+      collection === "demo" &&
+      churchId &&
+      !(await ctx.db.get("churches", churchId))?.showDemos
+    )
+      return { page: [], isDone: true, continueCursor: "" }
+    const scope =
+      guideId || collection === "demo"
+        ? undefined
+        : (churchId ?? (await findChurch(ctx, await hostId(ctx)))?._id)
+    if (!scope && !guideId && collection !== "demo")
+      return { page: [], isDone: true, continueCursor: "" }
     const terms = searchTerms(words.slice(0, 120))
     const search =
       terms.join(" ") ||
@@ -908,22 +956,40 @@ export const discover = query({
       .withSearchIndex("words", (q) => {
         const base = q.search("search", search).eq("published", true)
         if (guideId) return base.eq("guideId", guideId)
-        return collection
-          ? base.eq("demo", collection === "demo" ? true : undefined)
-          : base
+        return collection === "demo"
+          ? base.eq("demo", true)
+          : base.eq("churchId", scope)
       })
       .paginate({
         ...paginationOpts,
         numItems: Math.min(paginationOpts.numItems, 30),
       })
+    // The five shared samples have three passages each. Include their hits
+    // once, without mixing them into the church search index or its cursor.
+    const includeSamples =
+      scope &&
+      !collection &&
+      !paginationOpts.cursor &&
+      (await ctx.db.get("churches", scope))?.showDemos
+    const sampleHits = includeSamples
+      ? await ctx.db
+          .query("transcript")
+          .withSearchIndex("words", (q) =>
+            q.search("search", search).eq("published", true).eq("demo", true)
+          )
+          .take(faithDemos.length * 3)
+      : []
     const guides = new Map<Id<"guides">, Doc<"guides"> | null>()
     const results = []
-    for (const line of page.page) {
+    for (const line of [...page.page, ...sampleHits]) {
       if (!line.guideId) continue
       if (!guides.has(line.guideId))
         guides.set(line.guideId, await ctx.db.get(line.guideId))
       const guide = guides.get(line.guideId)
-      if (guide)
+      if (
+        guide &&
+        (!scope || guide.churchId === scope || (includeSamples && guide.demo))
+      )
         results.push({
           ...publicLine(line),
           guideId: guide._id,
@@ -1001,7 +1067,8 @@ export const saveDraft = internalMutation({
   args: { ...guideArgs, notes: v.string(), after: v.number() },
   returns: v.null(),
   handler: async (ctx, { guideId, notes, after }) => {
-    await ctx.db.patch(guideId, { draft: { notes, after } })
+    if (await ctx.db.get("guides", guideId))
+      await ctx.db.patch(guideId, { draft: { notes, after } })
     return null
   },
 })
@@ -1011,7 +1078,7 @@ export const readSections = internalAction({
   returns: v.boolean(),
   handler: async (ctx, { guideId }): Promise<boolean> => {
     const guide = await ctx.runQuery(internal.study.material, { guideId })
-    if (!guide) throw Error("Guide missing")
+    if (!guide) return true
     let notes = guide.draft?.notes ?? "",
       after = guide.draft?.after ?? 0,
       count = 0
@@ -1088,6 +1155,7 @@ export const indexLegacy = internalMutation({
         await ctx.db.insert("transcript", {
           ...line,
           guideId: guide._id,
+          churchId: guide.churchId,
           published: true,
           search: searchable(line),
         })
@@ -1102,12 +1170,15 @@ export const indexLegacy = internalMutation({
   },
 })
 
-// Only fixed, attributed public studies can be inserted through this endpoint.
-// Indexed reads make concurrent first visits converge on one set of guides.
-export const seedFaith = mutation({
-  args: {},
+// Seed the fixed samples in the same transaction that makes them visible.
+export const setDemoVisibility = mutation({
+  args: { visible: v.boolean() },
   returns: v.null(),
-  handler: async (ctx) => {
+  handler: async (ctx, { visible }) => {
+    const church = await findChurch(ctx, await hostId(ctx))
+    if (!church) throw new ConvexError("Set up your church first.")
+    await ctx.db.patch("churches", church._id, { showDemos: visible })
+    if (!visible) return null
     const existing = await ctx.db
       .query("guides")
       .withIndex("by_demo_date", (q) => q.eq("demo", true))

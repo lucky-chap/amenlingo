@@ -7,10 +7,15 @@ import schema from "../convex/schema"
 import { api, internal } from "../convex/_generated/api"
 
 const modules = import.meta.glob("../convex/**/*.ts")
-function setup() {
-  const t = convexTest(schema, modules)
-  rateLimiter.register(t)
-  workflow.register(t)
+async function setup() {
+  const backend = convexTest(schema, modules)
+  rateLimiter.register(backend)
+  workflow.register(backend)
+  const t = backend.withIdentity({
+    client_id: "client_test_app",
+    subject: "host",
+  })
+  await t.mutation(api.rooms.saveChurch, { name: "Test Church" })
   return t
 }
 
@@ -56,7 +61,7 @@ afterEach(() => {
 })
 
 test("only a live host can mint scoped temporary tokens and the window never renews", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(api.rooms.create, { title: "A" })
   await expect(
     t.action(api.speech.token, { ...host, hostKey: "wrong" })
@@ -82,7 +87,7 @@ test("only a live host can mint scoped temporary tokens and the window never ren
 
 test("one automatic translation per language and one stored file per channel, shared across readers", async () => {
   vi.stubEnv("CLOUDFLARE_AI_MODEL", "selected-model")
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(api.rooms.create, { title: "A" })
   const args = { ...host, turnId: "stream:1", en: "Peace" }
   await t.mutation(api.rooms.publish, args)
@@ -131,8 +136,53 @@ test("one automatic translation per language and one stored file per channel, sh
   expect(await t.query(api.audio.channel, { code, lang: "es" })).toEqual([])
 })
 
+test("ending during a burst closes intake while both languages finish out of order", async () => {
+  const t = await setup()
+  const host = await t.mutation(api.rooms.create, { title: "Test" })
+  const { code } = host
+  for (let i = 0; i < 8; i++)
+    await t.mutation(api.rooms.publish, {
+      ...host,
+      en: "Peace",
+      turnId: String(i),
+    })
+  const jobs = await t.run((ctx) =>
+    ctx.db.query("segments").withIndex("by_channel").take(16)
+  )
+  expect(jobs).toHaveLength(16)
+  const id = jobs[0]._id
+  expect(await t.mutation(internal.audio.claim, { id })).toMatchObject({
+    attempt: 1,
+  })
+  await t.mutation(api.rooms.end, host)
+  await expect(
+    t.mutation(api.rooms.publish, { ...host, en: "Late" })
+  ).rejects.toThrow(/ended/)
+  for (const job of jobs.slice(1).reverse())
+    await t.action(internal.speech.generate, { id: job._id })
+  expect(await t.mutation(internal.audio.translated, { id, text: "Paz" })).toBe(
+    true
+  )
+  await t.mutation(internal.audio.complete, {
+    id,
+    attempt: 1,
+    audio: new ArrayBuffer(3200),
+  })
+  for (const lang of ["fr", "es"] as const) {
+    const clips = await t.query(api.audio.channel, { code, lang })
+    expect(clips.map((c) => c.sequence)).toEqual([1, 2, 3, 4, 5, 6, 7, 8])
+    expect(clips.every((c) => c.status === "ready" && c.url)).toBe(true)
+  }
+  const room = await t.query(api.rooms.watch, { code })
+  expect(room?.ended).toBe(true)
+  expect(room?.captions.every((c) => c.fr && c.es)).toBe(true)
+  const guide = await t.run((ctx) => ctx.db.get("guides", room!.guideId!))
+  expect(guide?.guide).toHaveLength(8)
+  expect(guide?.guide.every((c) => c.fr && c.es)).toBe(true)
+})
+
 test("late and duplicate actions cannot reorder or regenerate clips", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(api.rooms.create, { title: "A" })
   const { code } = host
   for (const turnId of ["a", "b"])
@@ -158,7 +208,7 @@ test("late and duplicate actions cannot reorder or regenerate clips", async () =
   await t.action(internal.speech.generate, {
     id: jobs.find((j) => j.lang === "es")!._id,
   })
-  expect(request).toHaveBeenCalledTimes(2)
+  expect(request).toHaveBeenCalledTimes(3)
   await t.mutation(internal.rooms.expire, { id: first.roomId })
   expect(await t.query(api.rooms.watch, { code })).toBeNull()
   expect(await t.run((ctx) => ctx.db.system.query("_storage").take(1))).toEqual(
@@ -168,7 +218,7 @@ test("late and duplicate actions cannot reorder or regenerate clips", async () =
 })
 
 test("explicit overload allows one TTS retry, preserving the translation and stopping on failure", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(api.rooms.create, { title: "A" })
   const { code } = host
   await t.mutation(api.rooms.publish, { ...host, en: "Peace" })
@@ -197,7 +247,7 @@ test("explicit overload allows one TTS retry, preserving the translation and sto
 })
 
 test("a made-up verse is rejected and ambiguous TTS failure is never replayed", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(api.rooms.create, { title: "A" })
   await t.mutation(api.rooms.publish, { ...host, en: "Peace", fr: "Paix" })
   const jobs = await t.run((ctx) => ctx.db.query("segments").take(2))
@@ -220,7 +270,7 @@ test("a made-up verse is rejected and ambiguous TTS failure is never replayed", 
 })
 
 test("English audio is scoped, size limited, sequential and atomic with WAV storage", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(api.rooms.create, { title: "A" })
   const { code } = host
   const { streamId } = await t.action(api.speech.token, host)
@@ -273,7 +323,7 @@ test("English audio is scoped, size limited, sequential and atomic with WAV stor
 })
 
 test("turn receipts survive caption eviction and token requests are throttled", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(api.rooms.create, { title: "Morning" })
   for (let i = 0; i < 4; i++) await t.action(api.speech.token, host)
   await expect(t.action(api.speech.token, host)).rejects.toThrow(/limit/)
@@ -299,7 +349,7 @@ test("turn receipts survive caption eviction and token requests are throttled", 
 })
 
 test("manual text and host translation never trigger another translator", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(api.rooms.create, { title: "Welcome" })
   await t.mutation(api.rooms.publish, {
     ...host,
@@ -321,7 +371,7 @@ test("manual text and host translation never trigger another translator", async 
 })
 
 test("Spanish output can expand beyond the English input limit and still reach TTS once", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(api.rooms.create, { title: "A" })
   await t.mutation(api.rooms.publish, { ...host, en: "Peace. ".repeat(80) })
   const es = await t.run(async (ctx) =>
@@ -346,7 +396,7 @@ test("Spanish output can expand beyond the English input limit and still reach T
 
 test("Spanish audio publishes one shared prefix before EOF and deletes every part on expiry", async () => {
   vi.stubEnv("TTS_DELIVERY", "multipart")
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(api.rooms.create, { title: "A" })
   await t.mutation(api.rooms.publish, {
     ...host,
@@ -420,7 +470,7 @@ test("LiveKit grants microphone-only publishing to the active host and subscribe
   vi.stubEnv("LIVEKIT_API_KEY", "test")
   vi.stubEnv("LIVEKIT_API_SECRET", secret)
   const verify = new TokenVerifier("test", secret)
-  const t = setup()
+  const t = await setup()
   expect(await t.query(api.rooms.settings)).toEqual({
     speech: true,
     translation: true,
@@ -472,7 +522,7 @@ test("LiveKit grants microphone-only publishing to the active host and subscribe
   await expect(t.action(join, { ...host, streamId })).rejects.toThrow()
 })
 test("one full buffered English queue fits a burst while excess uploads are limited", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(api.rooms.create, { title: "A" })
   const { streamId } = await t.action(api.speech.token, host)
   const upload = (chunk: number) =>
@@ -491,7 +541,7 @@ test("LiveKit requires a WebSocket URL and both server credentials", async () =>
   vi.stubEnv("LIVEKIT_URL", "https://test.invalid")
   vi.stubEnv("LIVEKIT_API_KEY", "test")
   vi.stubEnv("LIVEKIT_API_SECRET", "test")
-  const t = setup()
+  const t = await setup()
   expect((await t.query(api.rooms.settings)).livekit).toBe(false)
   vi.stubEnv("LIVEKIT_URL", "wss://test.invalid")
   vi.stubEnv("LIVEKIT_API_SECRET", undefined)
@@ -501,7 +551,7 @@ test("LiveKit requires a WebSocket URL and both server credentials", async () =>
 })
 
 test("a shared MP3 opening reaches subscribers before EOF and a single full file replaces it", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(api.rooms.create, { title: "A" })
   await t.mutation(api.rooms.publish, {
     ...host,
@@ -565,7 +615,7 @@ test("a shared MP3 opening reaches subscribers before EOF and a single full file
 
 test("short MP3s are inline only on the latest turn and buffered mode remains available", async () => {
   vi.stubEnv("TTS_DELIVERY", "buffered")
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(api.rooms.create, { title: "A" })
   for (let i = 0; i < 2; i++) {
     await t.mutation(api.rooms.publish, {
@@ -589,7 +639,7 @@ test("short MP3s are inline only on the latest turn and buffered mode remains av
 test.each(["fr", "es"] as const)(
   "recovers from a %s clarification or overload before speech",
   async (lang) => {
-    const t = setup()
+    const t = await setup()
     const host = await t.mutation(api.rooms.create, { title: "A" })
     await t.mutation(api.rooms.publish, { ...host, en: "Peace" })
     const job = await t.run(async (ctx) =>
@@ -630,7 +680,7 @@ test.each(["fr", "es"] as const)(
 )
 
 test("repeated requests for source text are neither published nor voiced", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(api.rooms.create, { title: "A" })
   await t.mutation(api.rooms.publish, { ...host, en: "Hello" })
   const job = await t.run(async (ctx) =>
@@ -661,7 +711,7 @@ test("repeated requests for source text are neither published nor voiced", async
 })
 
 test("persistent translation limits reach the host without provider details or voice calls", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(api.rooms.create, { title: "A" })
   await t.mutation(api.rooms.publish, { ...host, en: "Hello" })
   const job = await t.run(async (ctx) =>
@@ -685,7 +735,7 @@ test("persistent translation limits reach the host without provider details or v
 })
 
 test("only the host can repair a missing translation once without repeating the other channels", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(api.rooms.create, { title: "A" })
   await t.mutation(api.rooms.publish, { ...host, en: "Hello", es: "Hola" })
   const job = await t.run(async (ctx) =>
@@ -710,7 +760,7 @@ test("only the host can repair a missing translation once without repeating the 
 })
 
 test("automatic translation restores private vocabulary in the published guide", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(api.rooms.create, {
     title: "A",
     glossary: "Hope | Espérance | Esperanza",
@@ -732,7 +782,7 @@ test.each(["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"])(
   "missing %s disables optional Workers AI calls",
   async (key) => {
     vi.stubEnv(key, " ")
-    const t = setup()
+    const t = await setup()
     expect((await t.query(api.rooms.settings)).translation).toBe(false)
     expect(
       await t.action(api.study.ask, {
@@ -747,7 +797,7 @@ test.each(["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"])(
 
 test("Workers AI uses Granite by default and sends credentials only to Cloudflare", async () => {
   vi.stubEnv("CLOUDFLARE_AI_MODEL", undefined)
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(api.rooms.create, { title: "Test" })
   await t.mutation(api.rooms.publish, { ...host, en: "Peace" })
   vi.advanceTimersByTime(1)
@@ -775,7 +825,7 @@ test("Workers AI uses Granite by default and sends credentials only to Cloudflar
 })
 
 test("automatic translation fills only a missing language on a microphone turn", async () => {
-  const t = setup()
+  const t = await setup()
   const host = await t.mutation(api.rooms.create, { title: "Test" })
   await t.mutation(api.rooms.publish, {
     ...host,

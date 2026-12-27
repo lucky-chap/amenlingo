@@ -12,7 +12,7 @@
 
 1. **Stabilize audio** — Investigate reconnects and playback interruptions with a real microphone and two phones. Measure delay and check for gaps or repeats in English, French and Spanish. See the [audio checklist](#continuous-audio-streaming).
 2. **Verify Supermemory** — Run two consecutive services with test content. Confirm the second retrieves excerpts from the first and Ask AI cites the correct sources from both.
-3. **Protect sermon archives** — Add host sign-in and verify that two accounts cannot read or write each other’s archives.
+3. **Protect sermon archives** — Verify private archive isolation with two real WorkOS accounts. Published guides remain public.
 4. **Run final checks** — Run the automated tests, TypeScript checks, lint and production build. Walk through hosting and listening on mobile.
 5. **Deploy and prepare the submission** — Verify the live URL, publish the [recorded demo](#recorded-demo) and finalize the README and Build Break log.
 
@@ -34,10 +34,16 @@ Check off each item when implemented and record verification in [the build log](
 
 ### Connected study guides
 
+- [x] Download multilingual study guides as PDFs and scope browsing, search and management to the church.
+- [ ] Check owner rename and delete with two signed-in development accounts using disposable services. Confirm removal from the public church page and shared links.
+
 - [x] Create and end a connected room without a shared host code on Convex development.
 - [x] Reopen a finished connected guide from Recent sermons and verify local note persistence with a simulated guide.
 - [ ] Verify live Supermemory indexing and retrieval across two services using test content.
-- [ ] Add host sign-in and verify that two accounts cannot read or write each other’s archives.
+- [x] Add WorkOS host sign-in and test private archive isolation with simulated accounts.
+- [x] Sync WorkOS with Convex development, open both hosted forms and verify anonymous dashboard and archive requests are denied.
+- [ ] Verify the callback, dashboard, creation form and logout using an organization-approved sign-in method.
+- [ ] Verify private archive isolation with two real WorkOS accounts. Published guides remain public.
 
 ### Scripture and interpretation
 
@@ -76,6 +82,8 @@ Check off each item when implemented and record verification in [the build log](
 
 ### Church and service setup
 
+- [x] Collect one editable church name per host account and show it to listeners and public guide readers.
+
 - [ ] Add church branding, a reusable join link and a permanent QR code.
 - [ ] Show the service name, sermon title, preacher and theme passage.
 - [ ] Add worship, prayer, Scripture, sermon, announcement and offering modes with host controls.
@@ -97,7 +105,14 @@ Check off each item when implemented and record verification in [the build log](
 - [x] Keep Convex Cloud for rooms, permissions, captions and channel state. Retain clip playback as a fallback during testing.
 - [ ] Test with a real microphone and two phones for 2–5 minutes. Measure speech-to-caption and speech-to-headphone delay at the start and end. Check reconnects, language switching, missing audio and return to live.
 - [ ] Measure long French and Spanish turns by stage. Check the 1,200-character server translation limit, 12-second translation and 22-second synthesis timeouts and audio download times. Review the 640 ms silence limit and three-to-five-second finalization requests with bilingual listeners for Scripture quotations and negations. Check for gaps at the MP3 handoff on slow connections. Use the local narration timings in README.md.
+- [ ] Test sequence-based catch-up beyond 24 turns, bounded audio retention and transcript recovery after expiry.
+- [ ] Evaluate background repair of missed translations, host caption retries and optional pitch-preserving playback acceleration. See [Architecture](README.md#how-we-would-improve-catch-up-next).
 
 ## Explain in README
 
-- [ ] Why use LiveKit over Convex for realtime
+- [x] Explain the original Convex clip pipeline, why LiveKit carries the English microphone and where Convex still handles real-time delivery.
+
+## Mixer rehearsal and audio setup
+
+- [ ] Follow the [mixer guide](docs/mixer.md) to verify Chrome, live transcription and phone playback with PipeWire, then repeat with a physical mixer.
+- [ ] Build the input picker, device-change handling, level warnings and development simulator described in the guide.

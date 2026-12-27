@@ -6,6 +6,8 @@ import { v } from "convex/values"
 
 const app = defineApp({
   env: {
+    WORKOS_ENVIRONMENT_CLIENT_ID: v.string(),
+    WORKOS_CLIENT_ID: v.optional(v.string()),
     ASSEMBLYAI_API_KEY: v.optional(v.string()),
     CLOUDFLARE_ACCOUNT_ID: v.optional(v.string()),
     CLOUDFLARE_API_TOKEN: v.optional(v.string()),

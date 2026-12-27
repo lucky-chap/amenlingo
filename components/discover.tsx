@@ -68,16 +68,18 @@ function Results({
   lang,
   guideId,
   collection,
+  churchId,
 }: {
   words: string
   lang: Language
   guideId?: GuideId
+  churchId?: Id<"churches">
   collection?: "services" | "demo"
 }) {
   const t = labels[lang]
   const { results, status, loadMore } = usePaginatedQuery(
     api.study.discover,
-    { words, guideId, collection },
+    { words, guideId, collection, churchId },
     { initialNumItems: 8 }
   )
   return (
@@ -90,7 +92,8 @@ function Results({
           <strong>{sermonTitle(hit, lang)} ↗</strong>
           <small>
             {hit.demo
-              ? "Obed · " +
+              ? { en: "Demo", fr: "Démo", es: "Muestra" }[lang] +
+                " · Obed · " +
                 new Date(hit.date).toLocaleDateString(lang, { timeZone: "UTC" })
               : new Date(hit.date).toLocaleDateString(lang)}{" "}
             · #{hit.sequence}
@@ -117,9 +120,11 @@ export function Discover({
   lang,
   guideId,
   collection,
+  churchId,
 }: {
   lang: Language
   guideId?: GuideId
+  churchId?: Id<"churches">
   collection?: "services" | "demo"
 }) {
   const [text, setText] = useState("")
@@ -149,6 +154,7 @@ export function Discover({
           )
         : words && (
             <Results
+              churchId={churchId}
               words={words}
               lang={lang}
               guideId={guideId}
@@ -246,10 +252,12 @@ export function topicLabel(theme: string | undefined, lang: Language) {
 export function ConceptMap({
   topics,
   demo,
+  churchId,
   lang,
   title,
 }: {
   demo?: string
+  churchId?: Id<"churches">
   topics: string[]
   lang: Language
   title: string
@@ -257,7 +265,7 @@ export function ConceptMap({
   const [selected, select] = useState(topics[0])
   const active = selected || topics[0]
   const t = labels[lang]
-  if (!topics.length) return null
+  if (!topics.length || (!churchId && !demo)) return null
   return (
     <section className="concept-map">
       <h3>{t[7]}</h3>
@@ -277,6 +285,7 @@ export function ConceptMap({
         ))}
       </div>
       <Results
+        churchId={churchId}
         key={active}
         collection={demo ? "demo" : "services"}
         words={active}

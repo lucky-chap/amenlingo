@@ -10,6 +10,7 @@ import {
 } from "./_generated/server"
 import {
   activeRoom,
+  ownsRoom,
   host,
   findRoom,
   limiter,
@@ -147,7 +148,8 @@ export const status = query({
     if (
       !h ||
       !credential ||
-      (credential !== room?.hostKey && credential !== h.key)
+      (credential !== h.key &&
+        (!room || !(await ownsRoom(ctx, room, credential))))
     )
       return null
     return { id: h.id, phase: h.phase }

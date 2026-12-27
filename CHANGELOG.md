@@ -2,6 +2,27 @@
 
 ## 2026-12-27
 
+- Document the original Convex audio path, the move to LiveKit for English, and proposed improvements for listeners who fall behind.
+
+- Wait for final microphone turns and queued caption sends on shutdown. Finish accepted French and Spanish audio jobs and keep the listener player open during catch-up. Update guide excerpts with late translations.
+- Use the rose church icon on public libraries. Expand local environment, Convex, WorkOS and provider setup instructions.
+
+- Save demo visibility per church, off by default. Include enabled samples in each library’s list and search. Keep Library navigation and English management controls in the host dashboard. Public church pages retain their language selector.
+
+- Replace the global sermon list with shareable, read-only church libraries. Restrict rename and confirmed deletion to the owner. Scope search, related services and AI retrieval by church.
+- Replace plain text study guide downloads with paginated multilingual PDFs generated on the device.
+
+- Default the public library to English, move language selection above the heading and localize the introduction and status messages in English, French and Spanish.
+
+- Ask hosts for a church name once. Display it in live services, the library and public guides. Renaming affects future services only.
+
+- Use the WorkOS environment issuer and signing keys for Convex verification. Require the AmenLingo application ID for host access. Show a dashboard skeleton with live sign-in, connection, access and service-loading messages.
+
+- Connect WorkOS to Convex development. Verified hosted sign-in and registration pages and anonymous access denial. Organization policy prevented the test user from signing in with a password.
+
+- Add WorkOS host accounts, a live service dashboard with cross-device resume, and a private archive with notes. Keep published guides public. Move the browser’s library demo setting to the dashboard.
+- Document church mixer routing and the PipeWire rehearsal in [the mixer guide](docs/mixer.md).
+
 - Rename the app to AmenLingo, widen the homepage and remove its library links and inline headline logo. Replace the sample link in the hero with underlined Host and Join links.
 
 - Add an interactive homepage preview with multilingual captions, recorded audio and a waveform. Show the midweek study overview directly below the hero, followed by Join and Host.

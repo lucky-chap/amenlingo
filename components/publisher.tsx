@@ -31,7 +31,7 @@ export function Publisher({
 }: {
   study: boolean
   attendance?: boolean
-  shutdownRef: Ref<() => void>
+  shutdownRef: Ref<() => Promise<void>>
   code: string
   hostKey: string
   captions: Caption[]
@@ -74,7 +74,6 @@ export function Publisher({
   const { isWebSocketConnected } = useConvexConnectionState()
   const settings = useQuery(api.rooms.settings)
   const mic = useMicrophone(code, hostKey)
-  useImperativeHandle(shutdownRef, () => mic.shutdown, [mic.shutdown])
   const [pending, setPending] = useState(0)
   const [error, setError] = useState("")
   const [words, setWords] = useState<Words>({ en: "" })
@@ -83,6 +82,19 @@ export function Publisher({
   const queue = useRef(Promise.resolve())
   const [missed, setMissed] = useState(0)
   const backlog = useRef(0)
+  const failedSends = useRef(0)
+  useImperativeHandle(
+    shutdownRef,
+    () => async () => {
+      const failures = failedSends.current
+      await mic.shutdown()
+      // The final transcription callback can enqueue a caption during shutdown.
+      await queue.current
+      if (failedSends.current !== failures)
+        throw new Error("Final caption failed")
+    },
+    [mic]
+  )
 
   function send(
     input: Words,
@@ -91,6 +103,7 @@ export function Publisher({
     capturedAt = Date.now()
   ) {
     if (backlog.current >= 10) {
+      failedSends.current++
       setMissed((count) => count + 1)
       return
     }
@@ -112,6 +125,7 @@ export function Publisher({
         }
       })
       .catch((err) => {
+        failedSends.current++
         report("Caption")
         setError(
           serviceError(

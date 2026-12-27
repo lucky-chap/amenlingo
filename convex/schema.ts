@@ -28,6 +28,7 @@ export const titleTranslations = v.object({
   es: v.optional(v.string()),
 })
 export const publicRoom = {
+  churchName: v.optional(v.string()),
   titles: v.optional(titleTranslations),
   guideId: v.optional(v.id("guides")),
   frenchPilot: v.optional(v.boolean()),
@@ -76,6 +77,7 @@ export const metadata = {
 
 export default defineSchema({
   transcript: defineTable({
+    churchId: v.optional(v.id("churches")),
     demo: v.optional(v.boolean()),
     roomId: v.optional(v.id("rooms")),
     sequence: v.number(),
@@ -88,9 +90,11 @@ export default defineSchema({
     .index("by_guide_sequence", ["guideId", "sequence"])
     .searchIndex("words", {
       searchField: "search",
-      filterFields: ["published", "guideId", "demo"],
+      filterFields: ["published", "guideId", "demo", "churchId"],
     }),
   guides: defineTable({
+    churchId: v.optional(v.id("churches")),
+    churchName: v.optional(v.string()),
     titles: v.optional(titleTranslations),
     demo: v.optional(v.boolean()),
     legacyIndexed: v.optional(v.boolean()),
@@ -119,10 +123,26 @@ export default defineSchema({
       })
     ),
   })
+    .index("by_church_date", ["churchId", "date"])
     .index("by_date", ["date"])
     .index("by_demo_date", ["demo", "date"])
     .index("by_legacy", ["transcriptRoom", "legacyIndexed"]),
+  churches: defineTable({
+    showDemos: v.optional(v.boolean()),
+    owner: v.string(),
+    name: v.string(),
+  }).index("by_owner", ["owner"]),
+  hostArchives: defineTable({
+    owner: v.string(),
+    guideId: v.id("guides"),
+    title: v.string(),
+    date: v.number(),
+    note: v.string(),
+  })
+    .index("by_owner_date", ["owner", "date"])
+    .index("by_guide", ["guideId"]),
   rooms: defineTable({
+    owner: v.optional(v.string()),
     retainTranscript: v.optional(v.boolean()),
     publishGuide: v.optional(v.boolean()),
     ...publicRoom,
@@ -153,7 +173,9 @@ export default defineSchema({
     streamId: v.optional(v.string()),
     lastChunk: v.optional(v.number()),
     originalSequence: v.optional(v.number()),
-  }).index("by_code", ["code"]),
+  })
+    .index("by_code", ["code"])
+    .index("by_owner_ended", ["owner", "ended"]),
   // Outlive the 24-caption window, without retaining any sermon text.
   turns: defineTable({ roomId: v.id("rooms"), turnId: v.string() }).index(
     "by_room_turn",

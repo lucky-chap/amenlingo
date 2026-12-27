@@ -8,12 +8,12 @@
 - **Frontend:** Vercel
 - **Convex deployment:** https://glad-civet-826.convex.cloud
 - **Components:** @convex-dev/rate-limiter, @convex-dev/workflow
-- **Partner stack:** convex, assemblyai, sentry, supermemory
+- **Partner stack:** convex, assemblyai, sentry, supermemory, workos
 - **Convex features:** schema, tables, indexes, queries, mutations, actions, file storage, realtime queries, scheduled functions, full-text search, registered components
-- **Auth:** none
+- **Auth:** WorkOS
 - **AI models:** assemblyai-stt-3-7-realtime, assemblyai-tts-1-1, granite-4.0-h-micro (optional Cloudflare Workers AI)
 - **Started:** 2026-12-23T10:40:50Z
-- **Last updated:** 2026-12-27T02:50:16Z
+- **Last updated:** 2026-12-27T08:56:33Z
 
 ## Partner evidence
 
@@ -21,6 +21,7 @@
 - **AssemblyAI:** When configured, the host streams PCM using a temporary token and the server synthesizes translated turns. Token issuance worked in cloud development. Transcription and synthesis tests used simulated responses (`lib/live-mic.ts`, `convex/providers.ts`, `convex/speech.ts`).
 - **Sentry:** Optional browser events report a screen and a fixed issue category. Live delivery remains untested (`lib/report.ts`, `app/error.tsx`, `components/publisher.tsx`).
 - **Supermemory:** A direct live search retrieved all five public demo adaptations in a separate namespace. Scheduled multilingual uploads use simulated provider responses in tests (`convex/study.ts`, `tests/rooms.test.ts`).
+- **WorkOS:** AuthKit handles host sign-in and registration with a Next.js proxy and callback. Convex checks host ownership and restricts private notes (`proxy.ts`, `app/callback/route.ts`, `convex/auth.config.ts`, `convex/access.ts`). Development is connected. Both hosted forms opened, and signed-in access remains unverified.
 
 ## Log
 
@@ -335,3 +336,79 @@ All 273 tests, lint and both TypeScript checks passed. Local Chromium checks ver
 ### 2026-12-27 - Hero service links
 
 Replaced the hero sample link with underlined Host and Join links. Demo remains in the header. Local Chromium verified both underlines and the jump to the service code at five widths from 320 to 1440 px. Host opened the host page. Homepage lint passed. No deployment or live service test.
+
+### 2026-12-27 - Host accounts and mixer documentation
+
+Added a WorkOS host dashboard, cross-device resume and private service history with notes. Listener access and published guides stay public. Moved the browser demo preference to the dashboard. Documented mixer wiring and the PipeWire rehearsal in `docs/mixer.md` and tracked pending tests in `TODO.md`.
+
+All 274 tests, both TypeScript checks, lint and the Webpack production build passed. Simulated Convex identities verified owner isolation and note retention after room expiry. Local Chromium at 360 px verified four signed-out host routes, public routes and intercepted AuthKit sign-in and registration redirects with a test client ID.
+
+Turbopack could not bind a worker port. Convex provisioning stopped because an existing WorkOS team already uses the verified account. Live sign-in, two-account browser checks and backend sync remain pending. No production deployment or new audio tests.
+
+### 2026-12-27 - WorkOS development connection
+
+Connected the existing WorkOS test environment to Convex development, configured the localhost homepage and synced the development functions. Live anonymous queries for host services and private history were rejected. Chromium opened the real hosted sign-in and registration screens from localhost at 390 px.
+
+The test user did not reach a password prompt. WorkOS rejected SDK password authentication under the organization’s allowed methods. Removed the temporary test users and left sign-in policy unchanged. Callback completion, authenticated dashboards, logout and live two-account isolation remain unverified. No service was published and production was unchanged.
+
+### 2026-12-27 - WorkOS issuer and dashboard loading
+
+Live WorkOS discovery returned a different environment client ID from the application ID. Synced the published issuer and signing key URL to Convex development. Host operations also check the application claim. The dashboard now shows a skeleton with status messages for sign-in, connection, session verification, host access and service lookup.
+
+All 275 tests, lint, both TypeScript checks and the Webpack build passed. Simulated identities covered missing and mismatched application claims. Chromium checked the isolated skeleton at 320, 390 and 1280 px with reduced motion on and off. A signed-in browser still needs to confirm the development fix. Production was unchanged.
+
+### 2026-12-27 - Host navigation
+
+Removed the divider below Overview and My archive. A local CSS check confirmed the menu retains its margin and padding without the border. No browser check for this change.
+
+### 2026-12-27 - Dashboard headings
+
+Your services and My archive now use the shared DM Sans heading style. A local CSS check confirmed that only the responsive font size is overridden. No browser check for this change.
+
+### 2026-12-27 - Church onboarding
+
+Added a one-field church profile per host account. New services retain the church name shown to listeners and on public guides even after the profile changes. Synced the schema and functions to Convex development.
+
+All 276 tests, lint, both TypeScript checks and the Webpack build passed. Simulated accounts covered isolation, input validation and historical names. Chromium with simulated account data checked setup, blank input, editing and long names at 320, 390 and 1200 px. A live signed-in walkthrough remains unverified. No production deployment.
+
+### 2026-12-27 - Archive loading
+
+My archive now shows three placeholder cards while opening and one beneath existing services when fetching earlier entries. Status messages describe the current step.
+
+Lint and both TypeScript checks passed. Chromium checked the isolated skeleton at 320, 390 and 1280 px, including reduced motion and the pagination placeholder. Live archive loading was not tested.
+
+### 2026-12-27 - Host overview
+
+Removed the provider status line from the dashboard. Dashboard lint passed and a source check confirmed the line remains on the new service form. No browser check for this change.
+
+### 2026-12-27 - Public library languages
+
+The public library opens in English with the language selector above its localized heading and description. Updated the empty state, demo labels and private saves text too.
+
+Both TypeScript checks and library page lint passed. Chromium with simulated data verified all three languages, guide links and selector placement at 320, 390 and 1200 px. No live data check.
+
+### 2026-12-27 - Church libraries, owner controls and PDFs
+
+Replaced the global listing with church links and a signed-in library. Convex checks archive ownership before renaming or deleting, removes deleted guides from view and schedules transcript cleanup. Scoped searches, connections and Supermemory retrieval to each church. Synced development and ran the ownership-based backfill. Live guest requests for global listing, search and host archives were denied.
+
+All 278 tests, both TypeScript checks, lint and the Webpack build passed. Simulated same-name churches verified isolation and mutation permissions. Chromium checked public and owner controls with simulated data at 320, 390 and 1200 px. The built app redirected signed-out library visitors and downloaded English, French and Spanish demo PDFs. Synthetic long guides produced three pages per language with selectable text.
+
+No live sermon was deleted. Two signed-in accounts and live provider retrieval remain unverified. External provider copies and previous downloads are outside app deletion. Production was unchanged.
+
+### 2026-12-27 - Church demo visibility
+
+- Replaced the browser preference with a church setting on Overview. Demos start off. When enabled, labeled samples appear in the shared list, search and relevant connections. Only hosts see Library in the dashboard menu. The management page uses English and public church pages keep three languages.
+- Local verification passed all 279 tests, type checking, lint and the webpack production build. Simulated Convex identities verified separate settings for two churches, fresh sessions, public reads and combined search. Chromium with simulated data checked one search field, languages and owner-only controls at 320, 390 and 1200 pixels.
+- The local production build gated signed-out library access and downloaded PDFs in all three languages. Synced functions to Convex development. Live signed-in testing across devices remains pending. No production deployment or real church setting change.
+
+### 2026-12-27 - Finishing translated speech after a service
+
+- The host now stops capture, waits for final transcription and pending caption sends and reports send failures. Ending closes intake while accepted translation and speech jobs keep their existing time limits. Late text updates guide excerpts. Connected listeners can finish translated playback before the guide opens.
+- Added a rose church icon to public libraries and documented the local environment, Convex, WorkOS issuer configuration and provider setup.
+- Simulated eight rapid turns and ended with jobs still pending. Both languages produced ordered clips despite out-of-order completions. Checked final microphone callbacks and playback completion. Chromium with mocked data and audio verified three turns played through the final clip before the guide opened. Checked the icon at three widths.
+- All 281 tests, type checks, lint and the local production build passed. Convex development synced. Live fast speech on two phones, fresh account setup and production rollout remain unverified. Provider failures, expired clips and backlog beyond the live window can still cause gaps.
+
+### 2026-12-27 - Real-time audio architecture
+
+- Updated the README diagram and rationale for LiveKit microphone delivery, Convex subscriptions, fallback clips and translated playback. Added a timing check and recorded proposed recovery work in TODO.md.
+- Checked the two historical commits, earlier synthetic stall measurements and current capture, channel and player code. Documentation only. No new transport benchmark or physical device rehearsal.

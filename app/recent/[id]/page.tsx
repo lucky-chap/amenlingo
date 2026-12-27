@@ -2,7 +2,6 @@
 import { sermonTitle } from "@/lib/sermon-titles"
 import { StudyLoading } from "@/components/study-loading"
 import { use, useState } from "react"
-import { useDemoVisibility } from "@/hooks/use-demo-visibility"
 import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { GuideView } from "@/components/study"
@@ -18,8 +17,7 @@ export default function PublicGuide({
 }) {
   const { id } = use(params)
   const options = use(searchParams)
-  const { hidden } = useDemoVisibility()
-  const guide = useQuery(api.study.detail, { id, includeDemos: !hidden })
+  const guide = useQuery(api.study.detail, { id })
   const [lang, setLang] = useState<Language>(
     options.lang === "es" || options.lang === "en" ? options.lang : "fr"
   )
@@ -39,6 +37,11 @@ export default function PublicGuide({
                 dateStyle: "long",
               })}
         </p>
+        {guide.churchName && (
+          <p className="church-name">
+            <bdi>{guide.churchName}</bdi>
+          </p>
+        )}
         <h1>{sermonTitle(guide, lang)}</h1>
       </div>
       <div className="languages">

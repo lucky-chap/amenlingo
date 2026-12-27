@@ -1,0 +1,126 @@
+.host-bar,
+.host-bar nav,
+.host-bar form,
+.host-heading,
+.host-entry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.host-bar {
+  margin-bottom: 32px;
+  padding-bottom: 16px;
+}
+.host-bar nav {
+  gap: 24px;
+}
+.host-bar a[aria-current] {
+  color: var(--accent);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 6px;
+}
+.host-overview,
+.host-cards,
+.host-overview .card,
+.host-overview form {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.host-overview h1 {
+  font-size: clamp(2rem, 5vw, 3.25rem);
+}
+.host-cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+}
+.host-overview .card,
+.host-overview form {
+  gap: 12px;
+  justify-items: start;
+}
+.host-overview form {
+  margin-top: 12px;
+}
+.host-entry,
+.host-overview details,
+.host-heading {
+  width: 100%;
+}
+.host-entry {
+  border-top: 1px solid var(--line);
+  padding: 16px 0;
+}
+.host-entry strong {
+  font-size: 1.15rem;
+  overflow-wrap: anywhere;
+}
+
+.host-loading .connecting {
+  color: var(--accent);
+  font-weight: 600;
+}
+.host-loading .loading-line {
+  width: 85%;
+  margin: 4px 0;
+}
+.host-loading .short {
+  width: 38%;
+}
+.host-loading .host-placeholder-title {
+  width: min(70%, 20rem);
+  height: 2.75rem;
+}
+.host-loading .host-placeholder-button {
+  width: 9rem;
+  height: 2.75rem;
+}
+.church-heading {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.church-heading svg {
+  color: var(--accent);
+}
+.church-heading button {
+  font-size: 0.875rem;
+}
+
+.archive-placeholder .short {
+  width: min(45%, 9rem);
+  height: 0.8rem;
+}
+.archive-placeholder .archive-placeholder-title {
+  width: min(70%, 22rem);
+  height: 1.25rem;
+}
+.archive-placeholder .archive-placeholder-link {
+  width: 6rem;
+}
+
+.demo-switch {
+  display: inline-flex;
+  width: 36px;
+  padding: 3px;
+  background: var(--muted);
+  border-radius: 20px;
+}
+.demo-switch::before {
+  content: "";
+  background: var(--panel);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+[aria-checked="true"] .demo-switch {
+  background: var(--accent);
+  justify-content: flex-end;
+}

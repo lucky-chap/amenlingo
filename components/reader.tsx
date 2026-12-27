@@ -2,7 +2,7 @@
 import { sermonTitle } from "@/lib/sermon-titles"
 import type { Announcement } from "@/lib/reference-packet"
 
-import { useMutation } from "convex/react"
+import { useMutation, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { Study, SaveCaption } from "./study"
 import { useEffect, useState, useSyncExternalStore } from "react"
@@ -25,6 +25,7 @@ const copy = {
     newest: "Latest caption",
     live: "Live",
     disconnected: "Disconnected",
+    finishing: "Finishing translations…",
     ended: "Service ended",
     sample: "Sample",
     earlier: "Earlier captions",
@@ -38,6 +39,7 @@ const copy = {
     newest: "Dernier sous-titre",
     live: "En direct",
     disconnected: "Déconnecté",
+    finishing: "Fin des traductions en cours…",
     ended: "Culte terminé",
     sample: "Exemple",
     earlier: "Sous-titres précédents",
@@ -52,6 +54,7 @@ const copy = {
     newest: "Último subtítulo",
     live: "En vivo",
     disconnected: "Sin conexión",
+    finishing: "Terminando las traducciones…",
     ended: "Servicio finalizado",
     sample: "Ejemplo",
     earlier: "Subtítulos anteriores",
@@ -86,15 +89,31 @@ export function Reader({
   }, [beat, code, tab, lang, connected, room.ended, room.attendance])
   const [player] = useState(() => new Player())
   const [firstTurn, setFirstTurn] = useState(0)
-  const { turn } = useSyncExternalStore(
+  const [joinedLive] = useState(!room.ended)
+  const { turn, mode, settledThrough } = useSyncExternalStore(
     player.subscribe,
     player.snapshot,
     player.snapshot
   )
   const speech = useSpeech(room.captions, lang)
+  const closing = joinedLive && room.ended && lang !== "en"
+  // Share the Channel subscription until this device has played its own tail.
+  const clips = useQuery(api.audio.channel, closing ? { code, lang } : "skip")
+  const finishing =
+    closing &&
+    (clips === undefined ||
+      clips.some((c) => c.status === "queued" || c.status === "generating") ||
+      mode === "playing" ||
+      ((mode === "paused" || mode === "blocked") &&
+        clips.some(
+          (c) => c.status === "ready" && c.sequence > (settledThrough ?? 0)
+        )) ||
+      (mode === "buffering" &&
+        (settledThrough ?? 0) < (clips.at(-1)?.sequence ?? 0)))
   return (
     <ReaderView
       room={room}
+      finishing={finishing}
       live
       packet={
         room.liveAudio &&
@@ -150,6 +169,7 @@ export function ReaderView({
   audio,
   channel,
   controls,
+  finishing = false,
   live = false,
   packet,
 }: {
@@ -161,13 +181,14 @@ export function ReaderView({
   playingTurn?: number
   audio: React.ReactNode
   channel?: React.ReactNode
+  finishing?: boolean
   live?: boolean
   packet?: Announcement
   controls?: React.ReactNode
 }) {
   const [saved, save] = useState<Room["captions"]>([])
   const [size, setSize] = useState(1)
-  const { ended } = room
+  const ended = room.ended && !finishing
   const title = sermonTitle(room, lang)
   const captions = readerCaptions(room.captions, lang)
   const latest = captions.at(-1)
@@ -192,12 +213,19 @@ export function ReaderView({
         >
           {controls
             ? labels.sample
-            : ended
-              ? labels.ended
-              : !connected
-                ? labels.disconnected
-                : labels.live}
+            : finishing
+              ? labels.finishing
+              : ended
+                ? labels.ended
+                : !connected
+                  ? labels.disconnected
+                  : labels.live}
         </p>
+        {room.churchName && (
+          <p className="church-name">
+            <bdi>{room.churchName}</bdi>
+          </p>
+        )}
         <h1 lang={title === room.title ? "en" : lang}>{title}</h1>
       </div>
       <div className="languages">

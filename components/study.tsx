@@ -1,6 +1,6 @@
+import { downloadGuide } from "@/lib/guide-pdf"
 import { sermonTitle } from "@/lib/sermon-titles"
 import { ConceptMap, Transcript, passageUrl, topicLabel } from "./discover"
-import { useDemoVisibility } from "@/hooks/use-demo-visibility"
 import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import type { FunctionReturnType } from "convex/server"
@@ -38,7 +38,7 @@ const copy = {
       "Which words stood out to you, and why?",
       "How could you put one teaching into practice this week?",
     ],
-    download: "Download guide",
+    download: "Download PDF",
     share: "Copy guide link",
     done: "Link copied",
   },
@@ -66,7 +66,7 @@ const copy = {
       "Quelles paroles vous ont marqué et pourquoi ?",
       "Comment appliquer un enseignement cette semaine ?",
     ],
-    download: "Télécharger le guide",
+    download: "Télécharger le PDF",
     share: "Copier le lien du guide",
     done: "Lien copié",
   },
@@ -94,7 +94,7 @@ const copy = {
       "¿Qué palabras te llamaron la atención y por qué?",
       "¿Cómo puedes poner en práctica una enseñanza esta semana?",
     ],
-    download: "Descargar guía",
+    download: "Descargar PDF",
     share: "Copiar enlace de la guía",
     done: "Enlace copiado",
   },
@@ -144,10 +144,8 @@ export function Study(props: StudyProps) {
   )
 }
 function PublishedStudy(props: StudyProps & { id: string }) {
-  const { hidden } = useDemoVisibility()
   const detail = useQuery(api.study.detail, {
     id: props.id,
-    includeDemos: !hidden,
   })
   return (
     <GuideView
@@ -281,10 +279,9 @@ export function GuideView({
       ? [{ heading: t.saved, items: saved.map((c) => c[lang] ?? c.en) }]
       : []),
   ]
-  const text = [
-    title,
-    ...downloadable.map((s) => [s.heading, ...s.items].join("\n\n")),
-  ].join("\n\n")
+  const [pdfStatus, setPdfStatus] = useState<"ready" | "busy" | "failed">(
+    "ready"
+  )
   const long =
     sections.flatMap((section) => section.items).join(" ").length > 420
   function comparisonPrompt(item: string) {
@@ -535,6 +532,7 @@ export function GuideView({
           })}
           {archiveExcerpts}
           <ConceptMap
+            churchId={published.churchId}
             demo={published.demo}
             title={title}
             topics={published.topics ?? []}
@@ -641,8 +639,8 @@ export function GuideView({
             lang={lang}
           />
         )}
-        {published && (
-          <Link className="library-link" href="/recent">
+        {published?.churchId && (
+          <Link className="library-link" href={"/church/" + published.churchId}>
             {
               {
                 en: "Browse public guides",
@@ -654,13 +652,45 @@ export function GuideView({
           </Link>
         )}
         <div className="actions">
-          <a
-            className="button primary"
-            download={"sermon-" + lang + ".txt"}
-            href={"data:text/plain;charset=utf-8," + encodeURIComponent(text)}
+          <button
+            className="primary"
+            disabled={pdfStatus === "busy"}
+            onClick={async () => {
+              setPdfStatus("busy")
+              try {
+                await downloadGuide({
+                  title,
+                  label: t.title,
+                  church: room.churchName,
+                  date: room.serviceDate,
+                  lang,
+                  sections: downloadable,
+                })
+                setPdfStatus("ready")
+              } catch {
+                setPdfStatus("failed")
+              }
+            }}
           >
-            {t.download}
-          </a>
+            {pdfStatus === "busy"
+              ? {
+                  en: "Preparing PDF…",
+                  fr: "Création du PDF…",
+                  es: "Preparando PDF…",
+                }[lang]
+              : t.download}
+          </button>
+          {pdfStatus === "failed" && (
+            <p role="alert">
+              {
+                {
+                  en: "Couldn’t create the PDF. Try again.",
+                  fr: "Impossible de créer le PDF. Réessayez.",
+                  es: "No se pudo crear el PDF. Inténtalo de nuevo.",
+                }[lang]
+              }
+            </p>
+          )}
           {share && (
             <button
               className="outline"

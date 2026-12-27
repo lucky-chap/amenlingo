@@ -42,24 +42,34 @@ export default function HostPage({
 }
 
 function Host({ code, room }: { code: string; room: Room }) {
-  const [hostKey] = useState(() => sessionStorage.getItem("host-" + code))
+  const hostKey = useQuery(api.rooms.resume, { code })
   const [confirm, setConfirm] = useState(false)
   const [error, setError] = useState("")
-  const shutdown = useRef<() => void>(null)
+  const shutdown = useRef<() => Promise<void>>(null)
   const [ending, setEnding] = useState(false)
   const end = useMutation(api.rooms.end)
+  if (hostKey === undefined) return <p role="status">Checking host access…</p>
   if (!hostKey)
-    return <Notice>Use the tab that created this service to host it.</Notice>
+    return <Notice>Sign in with the account that created this service.</Notice>
   return (
     <section className="host">
       <div className="row host-title">
         <div>
           <p className="status">Hosting</p>
+          {room.churchName && (
+            <p className="church-name">
+              <bdi>{room.churchName}</bdi>
+            </p>
+          )}
           <h1>{room.title}</h1>
         </div>
         {confirm ? (
           <div className="actions">
-            <button className="outline" onClick={() => setConfirm(false)}>
+            <button
+              className="outline"
+              disabled={ending}
+              onClick={() => setConfirm(false)}
+            >
               Cancel
             </button>
             <button
@@ -67,10 +77,18 @@ function Host({ code, room }: { code: string; room: Room }) {
               disabled={ending}
               onClick={async () => {
                 setEnding(true)
-                shutdown.current?.()
+                setError("")
+                try {
+                  await shutdown.current?.()
+                } catch {
+                  setEnding(false)
+                  setError(
+                    "A final caption could not be sent. Cancel to type it again, or confirm to end without it."
+                  )
+                  return
+                }
                 try {
                   await end({ code, hostKey })
-                  sessionStorage.removeItem("host-" + code)
                 } catch (err) {
                   setEnding(false)
                   setError(
@@ -82,7 +100,7 @@ function Host({ code, room }: { code: string; room: Room }) {
                 }
               }}
             >
-              End for everyone
+              {ending ? "Sending final captions…" : "End for everyone"}
             </button>
           </div>
         ) : (
@@ -91,6 +109,12 @@ function Host({ code, room }: { code: string; room: Room }) {
           </button>
         )}
       </div>
+      {ending && (
+        <p role="status">
+          Keep this tab open. Listeners can finish queued translations after the
+          service ends.
+        </p>
+      )}
       {error && <p role="alert">{error}</p>}
       <div className="host-grid" inert={ending}>
         <Publisher

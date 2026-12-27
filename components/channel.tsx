@@ -193,7 +193,7 @@ export function Channel({
         fr: "Reconnexion au service…",
         es: "Reconectando al servicio…",
       }[lang]
-    : mode === "buffering" && ended
+    : mode === "buffering" && ended && lang === "en" && !preparing
       ? labels.ended
       : mode === "buffering" && relay
         ? failed === relay

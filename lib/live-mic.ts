@@ -45,6 +45,10 @@ export function microphone(callbacks: Callbacks) {
   let processor: AudioWorkletNode | undefined
   let socket: WebSocket | undefined
   let stopping = false
+  let resolveFinished!: () => void
+  const finished = new Promise<void>((resolve) => {
+    resolveFinished = resolve
+  })
   let closed = false
   let retries = 0
   let offlineAt: number | undefined
@@ -182,6 +186,7 @@ export function microphone(callbacks: Callbacks) {
     socket = undefined
     callbacks.status?.("Idle")
     callbacks.done()
+    resolveFinished()
   }
 
   function stop(immediate = false) {
@@ -519,5 +524,5 @@ export function microphone(callbacks: Callbacks) {
       )
     }
   }
-  return { start, stop, setConnected }
+  return { start, stop, setConnected, finished }
 }

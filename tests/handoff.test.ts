@@ -23,9 +23,14 @@ afterEach(() => {
 })
 
 async function setup(frenchPilot = true) {
-  const t = convexTest(schema, modules)
-  rateLimiter.register(t)
-  workflow.register(t)
+  const backend = convexTest(schema, modules)
+  rateLimiter.register(backend)
+  workflow.register(backend)
+  const t = backend.withIdentity({
+    client_id: "client_test_app",
+    subject: "host",
+  })
+  await t.mutation(api.rooms.saveChurch, { name: "Test Church" })
   const host = await t.mutation(api.rooms.create, {
     title: "Pilot",
     frenchPilot,

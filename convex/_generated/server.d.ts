@@ -40,6 +40,8 @@ type Env = {
   readonly SERMON_NAMESPACE: string | undefined;
   readonly SUPERMEMORY_API_KEY: string | undefined;
   readonly TTS_DELIVERY: string | undefined;
+  readonly WORKOS_CLIENT_ID: string | undefined;
+  readonly WORKOS_ENVIRONMENT_CLIENT_ID: string;
 };
 
 /**

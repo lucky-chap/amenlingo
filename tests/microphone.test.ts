@@ -124,8 +124,14 @@ test("one stream carries interim, deduplicated finals, buffered PCM, reconnect a
   next.event({ type: "Begin" })
   mic.stop()
   expect(next.send).toHaveBeenLastCalledWith('{"type":"Terminate"}')
+  const finished = vi.fn()
+  void mic.finished.then(finished)
+  await Promise.resolve()
+  expect(finished).not.toHaveBeenCalled()
   next.event(final)
   next.event({ type: "Termination" })
+  await mic.finished
+  expect(finished).toHaveBeenCalledOnce()
   expect(mic.final.mock.calls.map(([, id]) => id)).toEqual([
     "mic0:1:0",
     "mic0:3:0",

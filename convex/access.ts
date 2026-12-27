@@ -47,13 +47,35 @@ export function findRoom(ctx: QueryCtx, code: string) {
     .unique()
 }
 
+export async function hostIdentity(ctx: QueryCtx) {
+  const identity = await ctx.auth.getUserIdentity()
+  // WorkOS access tokens bind the app via client_id, even without an aud.
+  return env.WORKOS_CLIENT_ID && identity?.client_id === env.WORKOS_CLIENT_ID
+    ? identity
+    : null
+}
+
+export async function hostId(ctx: QueryCtx) {
+  const identity = await hostIdentity(ctx)
+  if (!identity) throw new ConvexError("Sign in to host a service.")
+  return identity.subject
+}
+
+export async function ownsRoom(ctx: QueryCtx, room: Doc<"rooms">, key: string) {
+  return (
+    room.hostKey === key &&
+    !!room.owner &&
+    room.owner === (await hostIdentity(ctx))?.subject
+  )
+}
+
 export async function openHostRoom(
   ctx: QueryCtx,
   code: string,
   hostKey: string
 ) {
   const room = await findRoom(ctx, code)
-  if (!room || room.hostKey !== hostKey) {
+  if (!room || !(await ownsRoom(ctx, room, hostKey))) {
     throw new ConvexError("Only the host can change this service.")
   }
   if (room.ended || Date.now() >= room._creationTime + 6 * HOUR) return null
@@ -80,4 +102,33 @@ export async function speechDeadline(ctx: MutationCtx, room: Doc<"rooms">) {
 export function captureTime(at?: number) {
   const now = Date.now()
   return at && Math.abs(at - now) < 60_000 ? at : now
+}
+
+export function findChurch(ctx: QueryCtx, owner: string) {
+  return ctx.db
+    .query("churches")
+    .withIndex("by_owner", (q) => q.eq("owner", owner))
+    .unique()
+}
+
+// Ignore cached provider excerpts after a guide is deleted, renamed or unlinked.
+export async function visibleRelated(
+  ctx: QueryCtx,
+  guide: Doc<"guides"> | null,
+  hits = guide?.related
+) {
+  if (!guide || !hits?.length) return []
+  if (guide.demo) return hits
+  if (!guide.churchId) return []
+  const valid = []
+  for (const hit of hits.slice(0, 3)) {
+    const source = await ctx.db
+      .query("guides")
+      .withIndex("by_church_date", (q) =>
+        q.eq("churchId", guide.churchId).eq("date", hit.date)
+      )
+      .first()
+    if (source?.title === hit.title) valid.push(hit)
+  }
+  return valid
 }

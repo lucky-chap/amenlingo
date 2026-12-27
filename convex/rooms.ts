@@ -1,3 +1,4 @@
+import { paginationOptsValidator } from "convex/server"
 import { start } from "@convex-dev/workflow"
 import { searchable } from "../lib/companion"
 import { retainTranslation } from "./transcript"
@@ -28,7 +29,12 @@ import {
 } from "./schema"
 import {
   activeRoom,
+  hostId,
+  hostIdentity,
+  ownsRoom,
   findRoom,
+  findChurch,
+  visibleRelated,
   host,
   limiter,
   liveKitConfigured,
@@ -75,6 +81,10 @@ export const create = mutation({
   },
   returns: v.object(host),
   handler: async (ctx, { title, glossary, frenchPilot, translateTitle }) => {
+    const owner = await hostId(ctx)
+    const church = await findChurch(ctx, owner)
+    if (!church)
+      throw new ConvexError("Add your church name before starting a service.")
     const namespace = studyNamespace()
     try {
       parseGlossary(glossary)
@@ -98,6 +108,8 @@ export const create = mutation({
         title,
         code,
         hostKey,
+        owner,
+        churchName: church.name,
         ended: false,
         ...(glossary && { glossary }),
         ...(namespace && { studyNamespace: namespace }),
@@ -137,16 +149,20 @@ export const translateServiceTitle = internalAction({
       })
     )
     if (titles.fr || titles.es)
-      await ctx.runMutation(internal.rooms.saveServiceTitle, { id, titles })
+      await ctx.runMutation(internal.rooms.saveServiceTitle, {
+        id,
+        titles,
+        title,
+      })
     return null
   },
 })
 export const saveServiceTitle = internalMutation({
-  args: { id: v.id("rooms"), titles: titleTranslations },
+  args: { id: v.id("rooms"), titles: titleTranslations, title: v.string() },
   returns: v.null(),
-  handler: async (ctx, { id, titles }) => {
+  handler: async (ctx, { id, titles, title }) => {
     const room = await ctx.db.get(id)
-    if (!room) return null
+    if (!room || room.title !== title) return null
     await ctx.db.patch(id, { titles })
     // A short service can end before both translations arrive.
     if (room.guideId) await ctx.db.patch(room.guideId, { titles })
@@ -177,6 +193,7 @@ export const watch = query({
     const { title, ended, captions } = room
     return {
       title,
+      ...(room.churchName && { churchName: room.churchName }),
       ...(room.titles && { titles: room.titles }),
       ended,
       captions,
@@ -186,7 +203,14 @@ export const watch = query({
           partner: {
             code,
             status: room.archiveStatus ?? "pending",
-            related: room.related ?? [],
+            related:
+              room.guideId && room.related?.length
+                ? await visibleRelated(
+                    ctx,
+                    await ctx.db.get("guides", room.guideId),
+                    room.related
+                  )
+                : [],
             ask: workersConfigured(),
           },
         }),
@@ -412,7 +436,10 @@ export const publish = mutation({
 
 async function publishGuide(ctx: MutationCtx, room: Doc<"rooms">) {
   if (!room.publishGuide || room.guideId) return
+  const church = room.owner ? await findChurch(ctx, room.owner) : null
   const guideId = await ctx.db.insert("guides", {
+    churchId: church?._id,
+    churchName: room.churchName,
     title: room.title,
     titles: room.titles,
     date: room._creationTime,
@@ -427,6 +454,14 @@ async function publishGuide(ctx: MutationCtx, room: Doc<"rooms">) {
     studyNamespace: room.studyNamespace,
     archiveStatus: room.studyNamespace ? "pending" : "unavailable",
   })
+  if (room.owner)
+    await ctx.db.insert("hostArchives", {
+      owner: room.owner,
+      title: room.title,
+      date: room._creationTime,
+      guideId,
+      note: "",
+    })
   await ctx.db.patch(room._id, { guideId })
   await ctx.scheduler.runAfter(0, internal.study.indexLegacy, {})
   if (room.retainTranscript && room.captions.length)
@@ -621,7 +656,8 @@ export const dashboard = query({
   ),
   handler: async (ctx, { code, hostKey }) => {
     const room = await findRoom(ctx, code)
-    if (!room || room.hostKey !== hostKey || room.ended) return null
+    if (!room || !(await ownsRoom(ctx, room, hostKey)) || room.ended)
+      return null
     const rows = await ctx.db
       .query("listeners")
       .withIndex("by_seen", (q) =>
@@ -667,7 +703,240 @@ export const selections = query({
   returns: v.array(v.object({ sequence: v.number(), en: v.string() })),
   handler: async (ctx, { code, hostKey }) => {
     const room = await findRoom(ctx, code)
-    if (!room || room.hostKey !== hostKey) return []
+    if (!room || !(await ownsRoom(ctx, room, hostKey))) return []
     return (room.teachings ?? []).map(({ sequence, en }) => ({ sequence, en }))
+  },
+})
+
+export const hostProfile = query({
+  args: {},
+  returns: v.union(
+    v.null(),
+    v.object({
+      churchId: v.optional(v.id("churches")),
+      churchName: v.union(v.string(), v.null()),
+      showDemos: v.boolean(),
+    })
+  ),
+  handler: async (ctx) => {
+    const identity = await hostIdentity(ctx)
+    if (!identity) return null
+    const church = await findChurch(ctx, identity.subject)
+    return {
+      churchId: church?._id,
+      churchName: church?.name ?? null,
+      showDemos: church?.showDemos ?? false,
+    }
+  },
+})
+
+export const saveChurch = mutation({
+  args: { name: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const owner = await hostId(ctx)
+    const name = args.name.trim().replace(/\s+/gu, " ")
+    if (!name || name.length > 100)
+      throw new ConvexError("Enter a church name of 1 to 100 characters.")
+    const church = await findChurch(ctx, owner)
+    if (church) await ctx.db.patch("churches", church._id, { name })
+    else {
+      await ctx.db.insert("churches", { owner, name })
+      const earlier = await ctx.db
+        .query("hostArchives")
+        .withIndex("by_owner_date", (q) => q.eq("owner", owner))
+        .first()
+      if (earlier)
+        await ctx.scheduler.runAfter(0, internal.rooms.attachChurches, {
+          owner,
+        })
+    }
+    return null
+  },
+})
+
+export const myServices = query({
+  args: {},
+  returns: v.array(
+    v.object({ code: v.string(), title: v.string(), date: v.number() })
+  ),
+  handler: async (ctx) => {
+    const owner = await hostId(ctx)
+    const rooms = await ctx.db
+      .query("rooms")
+      .withIndex("by_owner_ended", (q) =>
+        q.eq("owner", owner).eq("ended", false)
+      )
+      .order("desc")
+      .take(50)
+    return rooms.map(({ code, title, _creationTime }) => ({
+      code,
+      title,
+      date: _creationTime,
+    }))
+  },
+})
+
+export const resume = query({
+  args: { code: v.string() },
+  returns: v.union(v.null(), v.string()),
+  handler: async (ctx, { code }) => {
+    const owner = await hostId(ctx)
+    const room = await findRoom(ctx, code)
+    return room?.owner === owner && !room.ended ? room.hostKey : null
+  },
+})
+
+export const archive = query({
+  args: { paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { paginationOpts }) => {
+    const owner = await hostId(ctx)
+    const result = await ctx.db
+      .query("hostArchives")
+      .withIndex("by_owner_date", (q) => q.eq("owner", owner))
+      .order("desc")
+      .paginate(paginationOpts)
+    return {
+      ...result,
+      page: result.page.map(({ _id, title, date, guideId, note }) => ({
+        _id,
+        title,
+        date,
+        guideId,
+        note,
+      })),
+    }
+  },
+})
+
+export const saveNote = mutation({
+  args: { id: v.id("hostArchives"), note: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { id, note }) => {
+    const owner = await hostId(ctx)
+    const record = await ctx.db.get("hostArchives", id)
+    if (record?.owner !== owner) throw new ConvexError("Archive unavailable.")
+    if (note.length > 2000)
+      throw new ConvexError("Keep notes under 2,001 characters.")
+    await ctx.db.patch("hostArchives", id, { note: note.trim() })
+    return null
+  },
+})
+
+export const church = query({
+  args: { id: v.string() },
+  returns: v.union(
+    v.null(),
+    v.object({ id: v.id("churches"), name: v.string() })
+  ),
+  handler: async (ctx, { id }) => {
+    const key = ctx.db.normalizeId("churches", id)
+    const church = key && (await ctx.db.get("churches", key))
+    return church ? { id: church._id, name: church.name } : null
+  },
+})
+
+async function ownedSermon(ctx: MutationCtx, guideId: Doc<"guides">["_id"]) {
+  const owner = await hostId(ctx)
+  const record = await ctx.db
+    .query("hostArchives")
+    .withIndex("by_guide", (q) => q.eq("guideId", guideId))
+    .unique()
+  const guide = await ctx.db.get("guides", guideId)
+  if (!record || record.owner !== owner || !guide || guide.demo)
+    throw new ConvexError("Only the sermon owner can make this change.")
+  const room = guide.transcriptRoom
+    ? await ctx.db.get("rooms", guide.transcriptRoom)
+    : null
+  return { record, guide, room }
+}
+
+export const renameSermon = mutation({
+  args: { guideId: v.id("guides"), title: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { guideId, title }) => {
+    const { record, room } = await ownedSermon(ctx, guideId)
+    title = title.trim()
+    if (!title || title.length > 80)
+      throw new ConvexError("Use a title of 1 to 80 characters.")
+    if (title === record.title) return null
+    await ctx.db.patch("hostArchives", record._id, { title })
+    await ctx.db.patch("guides", guideId, { title, titles: undefined })
+    if (room)
+      await ctx.db.patch("rooms", room._id, { title, titles: undefined })
+    return null
+  },
+})
+
+export const deleteSermon = mutation({
+  args: { guideId: v.id("guides") },
+  returns: v.null(),
+  handler: async (ctx, { guideId }) => {
+    const { record, guide, room } = await ownedSermon(ctx, guideId)
+    await ctx.db.delete("hostArchives", record._id)
+    await ctx.db.delete("guides", guideId)
+    if (room) {
+      await ctx.db.delete("rooms", room._id)
+      await ctx.scheduler.runAfter(0, internal.rooms.expire, { id: room._id })
+    }
+    await ctx.scheduler.runAfter(0, internal.rooms.clearTranscript, {
+      guideId,
+      roomId: guide.transcriptRoom,
+    })
+    return null
+  },
+})
+
+export const clearTranscript = internalMutation({
+  args: { guideId: v.id("guides"), roomId: v.optional(v.id("rooms")) },
+  returns: v.null(),
+  handler: async (ctx, { guideId, roomId }) => {
+    const lines = ctx.db.query("transcript")
+    const batch = await (
+      roomId
+        ? lines.withIndex("by_room_sequence", (q) => q.eq("roomId", roomId))
+        : lines.withIndex("by_guide_sequence", (q) => q.eq("guideId", guideId))
+    ).take(150)
+    for (const line of batch) await ctx.db.delete("transcript", line._id)
+    if (batch.length === 150)
+      await ctx.scheduler.runAfter(0, internal.rooms.clearTranscript, {
+        guideId,
+        roomId,
+      })
+    return null
+  },
+})
+
+// Only an existing private archive record establishes ownership of an older guide.
+export const attachChurches = internalMutation({
+  args: { cursor: v.optional(v.string()), owner: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, { cursor, owner }) => {
+    const batch = await ctx.db
+      .query("hostArchives")
+      .withIndex("by_owner_date", (q) => (owner ? q.eq("owner", owner) : q))
+      .paginate({ cursor: cursor ?? null, numItems: 24 })
+    for (const record of batch.page) {
+      const guide = await ctx.db.get("guides", record.guideId)
+      if (!guide || guide.demo || guide.churchId) continue
+      const church = await findChurch(ctx, record.owner)
+      if (!church) continue
+      await ctx.db.patch("guides", guide._id, {
+        churchId: church._id,
+        churchName: guide.churchName ?? church.name,
+        related: undefined,
+      })
+      if (guide.transcriptRoom)
+        await ctx.scheduler.runAfter(0, internal.study.indexTranscript, {
+          guideId: guide._id,
+          after: 0,
+        })
+    }
+    if (!batch.isDone)
+      await ctx.scheduler.runAfter(0, internal.rooms.attachChurches, {
+        cursor: batch.continueCursor,
+        owner,
+      })
+    return null
   },
 })

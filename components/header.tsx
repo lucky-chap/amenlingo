@@ -5,7 +5,6 @@ import {
   AudioLines,
   Moon,
   Sun,
-  BookOpen,
   CirclePlay,
   Radio,
   Headphones,
@@ -20,7 +19,7 @@ function AudioLogo() {
   )
 }
 
-export function Header({ hideLibrary = false }: { hideLibrary?: boolean }) {
+export function Header() {
   const { resolvedTheme, setTheme } = useTheme()
   return (
     <div className="mast-space">
@@ -39,12 +38,6 @@ export function Header({ hideLibrary = false }: { hideLibrary?: boolean }) {
               <Radio />
               Host
             </Link>
-            {!hideLibrary && (
-              <Link href="/recent">
-                <BookOpen />
-                Library
-              </Link>
-            )}
             <Link href="/demo">
               <CirclePlay />
               Demo
