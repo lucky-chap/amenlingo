@@ -23,10 +23,6 @@
 - **Supermemory:** A direct live search retrieved all five public demo adaptations in a separate namespace. The builder confirmed live indexing and retrieval across two services. Automated upload tests use simulated responses (`convex/study.ts`, `tests/rooms.test.ts`).
 - **Sentry:** We used the Sentry browser SDK to report microphone, upload, caption, playback and page errors when a DSN is configured. A simulated request confirmed that the event included the screen and error category without sermon text or a room code. The local DSN passed a simulated delivery check. The builder confirmed receipt of a live error event in Sentry (`lib/report.ts`, `lib/live-mic.ts`, `lib/original-uploads.ts`, `components/publisher.tsx`, `lib/player.ts`, `app/error.tsx`).
 
-## Verification status
-
-The [builder confirmations](#2026-12-27---builder-confirmations), [two-phone playback check](#2026-12-27---two-phone-playback-and-video-demo) and [completed test checklist](#completed-test-checklist) summarize the final review. The public site uses Convex development. Each dated entry records the scope and results of that session.
-
 ## Log
 
 ### 2026-12-23
