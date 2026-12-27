@@ -77,7 +77,12 @@ export function microphone(callbacks: Callbacks) {
     }
     backlog.push(data)
     stats.bufferedMs = backlog.length * 100
-    if (stats.bufferedMs % 1000 === 0 && stats.droppedMs % 1000 === 0) emit()
+    if (
+      stats.bufferedMs === 100 ||
+      (stats.bufferedMs % 1000 === 0 &&
+        (backlog.length < 100 || stats.droppedMs % 1000 === 0))
+    )
+      emit()
   }
   let sendFrame: (data: ArrayBuffer, quiet: boolean) => void = queue
 
@@ -255,7 +260,7 @@ export function microphone(callbacks: Callbacks) {
     callbacks.status?.("Reconnecting")
     retries++
     callbacks.error(
-      "Reconnecting transcription. Speech during the interruption may be missing."
+      "Reconnecting transcription. The unfinished phrase may be missing."
     )
     callbacks.draft("Reconnecting…")
     timer = window.setTimeout(
@@ -304,6 +309,7 @@ export function microphone(callbacks: Callbacks) {
       ws.onerror = () => ws.close()
 
       let began = 0
+      let congestedAt: number | undefined
       let highestFinal = -1
       let partialOrder = -1
       let partialStart = 0
@@ -331,23 +337,28 @@ export function microphone(callbacks: Callbacks) {
           if (!uploads) startAudio(streamId, livekit)
           began -= backlog.length * 100
           sendFrame = (data, quiet) => {
-            if (
-              ws.readyState !== WebSocket.OPEN ||
-              ws.bufferedAmount > bytesPerSecond * 2
-            ) {
+            if (ws.readyState !== WebSocket.OPEN) {
               queue(data)
               recover()
               return
             }
+            // Keep the current turn alive through short upload stalls.
+            if (ws.bufferedAmount > bytesPerSecond * 2) {
+              congestedAt ??= lastFrame
+              queue(data)
+              if (lastFrame - congestedAt >= 2000) recover()
+              return
+            }
+            congestedAt = undefined
             // Send at most two frames per tick while catching up.
             if (backlog.length) {
               ws.send(backlog.shift()!)
               if (backlog.length) {
                 ws.send(backlog.shift()!)
-                queue(data)
+                backlog.push(data)
               } else ws.send(data)
               stats.bufferedMs = backlog.length * 100
-              if (!backlog.length) emit()
+              if (stats.bufferedMs % 1000 === 0) emit()
             } else ws.send(data)
             // Ask for a real final at a brief pause in a long phrase. Give
             // continuous speech a little longer, but don't wait for silence
@@ -358,7 +369,7 @@ export function microphone(callbacks: Callbacks) {
               partialOrder > requestedEnd
             ) {
               const elapsed = lastFrame - partialStart
-              if (elapsed >= 5000 || (elapsed >= 3000 && quiet)) {
+              if (elapsed >= 4000 || (elapsed >= 2500 && quiet)) {
                 ws.send(JSON.stringify({ type: "ForceEndpoint" }))
                 requestedEnd = partialOrder
               }

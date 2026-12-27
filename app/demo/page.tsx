@@ -42,7 +42,7 @@ const audioLabels = {
 
 export default function Demo() {
   const [sermon, setSermon] = useState(storm)
-  const [lang, setLang] = useState<Language>("en")
+  const [lang, setLang] = useState<Language>("fr")
   const [index, setIndex] = useState(0)
   const [paused, setPaused] = useState(false)
   const [muted, setMuted] = useState(false)

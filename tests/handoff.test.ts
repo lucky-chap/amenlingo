@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { convexTest } from "convex-test"
+import workflow from "@convex-dev/workflow/test"
 import rateLimiter from "@convex-dev/rate-limiter/test"
 import { TokenVerifier } from "livekit-server-sdk"
 import { api, internal } from "../convex/_generated/api"
@@ -24,6 +25,7 @@ afterEach(() => {
 async function setup(frenchPilot = true) {
   const t = convexTest(schema, modules)
   rateLimiter.register(t)
+  workflow.register(t)
   const host = await t.mutation(api.rooms.create, {
     title: "Pilot",
     frenchPilot,

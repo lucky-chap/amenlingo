@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react"
-import { Languages, Mic, MicOff, Radio, Send } from "lucide-react"
+import { CircleCheck, Mic, MicOff, Send } from "lucide-react"
 import type { FunctionReturnType } from "convex/server"
 import {
   useConvex,
@@ -17,36 +17,30 @@ import {
 } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { MicCheck } from "./mic-check"
-import { HostSettings, TranslationSettings } from "@/components/host-settings"
-import { ScriptureSettings } from "./scripture-settings"
-import { useLanguagePacks } from "@/hooks/use-language-packs"
 import { useMicrophone } from "@/hooks/use-microphone"
 import { report } from "@/lib/report"
 import { storm } from "@/lib/sermons"
 import { serviceError, type Caption, type Words } from "@/lib/service"
-import {
-  loadTranslators,
-  translate,
-  translationEngine,
-  translationRoute,
-} from "@/lib/translation"
-
 export function Publisher({
   study,
   attendance,
   shutdownRef,
   code,
   hostKey,
-  latest,
+  captions,
 }: {
   study: boolean
   attendance?: boolean
   shutdownRef: Ref<() => void>
   code: string
   hostKey: string
-  latest?: Caption
+  captions: Caption[]
 }) {
-  const [translationMs, recordTime] = useState<number>()
+  const [held, setHeld] = useState<Caption>()
+  const newest = captions.at(-1)
+  const latest = held
+    ? (captions.find((line) => line.sequence === held.sequence) ?? held)
+    : newest
   const client = useConvex()
   const [dashboard, setDashboard] =
     useState<FunctionReturnType<typeof api.rooms.dashboard>>()
@@ -81,17 +75,6 @@ export function Publisher({
   const settings = useQuery(api.rooms.settings)
   const mic = useMicrophone(code, hostKey)
   useImperativeHandle(shutdownRef, () => mic.shutdown, [mic.shutdown])
-  const [engine, setEngine] = useState(() =>
-    translationEngine(sessionStorage.getItem("translation-" + code))
-  )
-  const { mode, missing, translators, download } = useLanguagePacks(
-    engine !== "cloud"
-  )
-  const route = translationRoute(
-    engine,
-    mode === "ready",
-    !!settings?.translation
-  )
   const [pending, setPending] = useState(0)
   const [error, setError] = useState("")
   const [words, setWords] = useState<Words>({ en: "" })
@@ -113,34 +96,15 @@ export function Publisher({
     }
     backlog.current++
     setPending((count) => count + 1)
-    // Start local translation immediately. Only publication needs to wait for
-    // earlier turns, including any still awaiting a Convex acknowledgement.
-    const browser = engine === "cloud" ? null : translators.current
-    const started = performance.now()
-    const translation = translate(input, browser ?? {}, glossary).then(
-      (text) => {
-        if (browser && (!input.fr || !input.es) && text.fr && text.es)
-          recordTime(Math.round(performance.now() - started))
-        return text
-      }
-    )
     queue.current = queue.current
       .then(async () => {
         if (backlog.current < 10) setError("")
-        const text = await translation
-        if (browser && !route.cloud && (!text.fr || !text.es)) {
-          setError(
-            "Some translations failed. Check the last caption and retry the missing language."
-          )
-        }
         await publish({
           code,
           hostKey,
           turnId,
           capturedAt,
-          browserTranslated:
-            !route.cloud || !!(text.fr?.trim() && text.es?.trim()),
-          ...text,
+          ...input,
         })
         if (typed) {
           setWords({ en: "" })
@@ -162,11 +126,160 @@ export function Publisher({
       })
   }
 
+  const checking = !isWebSocketConnected || !settings || loadingTerms
+  const ready =
+    !checking && settings?.speech && settings.translation && !pending
+  const starting = mic.listening && mic.status === "Connecting"
+  function progress() {
+    if (!isWebSocketConnected) return "Reconnecting to the room…"
+    if (!settings) return "Checking available services…"
+    if (loadingTerms) return "Loading room settings and glossary…"
+    if (!settings.speech)
+      return "Transcription unavailable. You can still type captions."
+    if (!settings.translation)
+      return "Set the Cloudflare account ID and API token in Convex to start."
+    if (!mic.listening)
+      return pending
+        ? "Finishing captions…"
+        : "Ready to start · Allow microphone access when prompted."
+    if (starting)
+      return mic.draft.startsWith("Waiting")
+        ? mic.draft
+        : "Connecting to AssemblyAI…"
+    if (mic.status !== "Live") return "Transcription · " + mic.status
+    return mic.audioState === "connecting"
+      ? "Connecting to LiveKit…"
+      : "Transcription · Live"
+  }
   return (
     <div className="studio">
       <div className="card composer">
-        <h2>Live captions</h2>
-        <HostSettings />
+        <div className="row service-start">
+          <h2>Live captions</h2>
+          <button
+            className={mic.listening ? "danger" : "primary"}
+            disabled={mic.listening ? mic.status === "Finishing" : !ready}
+            onClick={() =>
+              mic.listening
+                ? mic.stop()
+                : mic.start((en, id, at) => send({ en }, false, id, at))
+            }
+          >
+            {mic.listening ? <MicOff size={18} /> : <Mic size={18} />}
+            {starting
+              ? "Cancel"
+              : mic.listening
+                ? "Pause service"
+                : "Start service"}
+          </button>
+        </div>
+        <div className="service-health" role="status">
+          <strong
+            className={
+              checking ||
+              starting ||
+              mic.status === "Reconnecting" ||
+              mic.audioState === "connecting"
+                ? "connecting"
+                : ""
+            }
+          >
+            {progress()}
+          </strong>
+          <dl>
+            {(
+              [
+                [
+                  "Room",
+                  !isWebSocketConnected
+                    ? "Reconnecting…"
+                    : loadingTerms
+                      ? "Loading…"
+                      : "Connected",
+                  isWebSocketConnected && !loadingTerms,
+                ],
+                [
+                  "AssemblyAI",
+                  !settings
+                    ? "Checking…"
+                    : !settings.speech
+                      ? "Unavailable"
+                      : mic.listening
+                        ? mic.status
+                        : "Configured",
+                  settings?.speech && (!mic.listening || mic.status === "Live"),
+                ],
+                [
+                  "Cloudflare AI",
+                  !settings
+                    ? "Checking…"
+                    : !settings.translation
+                      ? "Unavailable"
+                      : "English → French & Spanish",
+                  settings?.translation && isWebSocketConnected && !error,
+                ],
+                [
+                  "English audio",
+                  !settings
+                    ? "Checking…"
+                    : mic.audioState === "livekit"
+                      ? "LiveKit · Live"
+                      : mic.audioState === "connecting"
+                        ? "LiveKit · Connecting…"
+                        : mic.audioState === "clips" || !settings.livekit
+                          ? "Short clips"
+                          : "LiveKit · Standby",
+                  !!settings &&
+                    (!mic.listening ||
+                      mic.audioState === "livekit" ||
+                      (mic.audioState === "clips" && !settings.livekit)) &&
+                    !mic.audioNotice,
+                ],
+              ] as const
+            ).map(([name, value, available]) => (
+              <div key={name}>
+                <dt>{name}</dt>
+                <dd>
+                  {value}
+                  {available && (
+                    <CircleCheck
+                      className="service-check"
+                      size={17}
+                      aria-hidden="true"
+                    />
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {!!mic.stats?.bufferedMs && (
+            <p>
+              Speech queued · {(mic.stats.bufferedMs / 1000).toFixed(1)} of 10
+              seconds
+            </p>
+          )}
+          {!!mic.stats?.droppedMs && (
+            <p role="alert">
+              Unsent audio lost · {(mic.stats.droppedMs / 1000).toFixed(1)}{" "}
+              seconds
+            </p>
+          )}
+          {pending > 0 && <p>Captions pending · {pending} of 10</p>}
+          {mic.audioState === "clips" && settings?.livekit && (
+            <p>LiveKit unavailable. Short clips may lag.</p>
+          )}
+          {mic.listening && (
+            <a
+              className="listener-link"
+              target="_blank"
+              rel="noreferrer"
+              href={`/listen/${code}`}
+            >
+              Open listener view ↗
+            </a>
+          )}
+        </div>
+        {mic.error && <p role="alert">{mic.error}</p>}
         {dashboard && (
           <div className="metrics">
             <p>
@@ -177,87 +290,9 @@ export function Publisher({
               {dashboard.limited ? "Latest 500 tabs" : "Active tabs"} in the
               last minute{glossary ? " · Glossary enabled" : ""}
             </p>
-            {translationMs !== undefined && (
-              <p className="muted">
-                Last local translation · {translationMs} ms
-              </p>
-            )}
           </div>
         )}
-        <TranslationSettings
-          engine={engine}
-          configured={!!settings?.translation}
-          disabled={mic.listening || pending > 0}
-          change={(value) => {
-            sessionStorage.setItem("translation-" + code, value)
-            setEngine(value)
-            recordTime(undefined)
-          }}
-        />
         {!mic.listening && <MicCheck />}
-        <ScriptureSettings code={code} hostKey={hostKey} />
-        <p className="hint" role="status">
-          {route.cloud && !route.local
-            ? "Cloudflare AI ready · English → French and Spanish"
-            : engine === "cloud"
-              ? "Cloudflare AI is unavailable. Choose another engine."
-              : mode === "checking"
-                ? "Checking English to French and Spanish translation…"
-                : mode === "unsupported"
-                  ? "Browser translation is unavailable. Choose another engine or send typed captions below."
-                  : mode === "loading"
-                    ? "Preparing French and Spanish packs. Wait for both to finish before starting."
-                    : mode === "download"
-                      ? `Download ${missing.length === 1 ? "the " + missing[0] + " pack" : "the French and Spanish packs"} before starting. Translation runs on this device.`
-                      : mode === "failed"
-                        ? "Could not prepare both language packs. Check your connection and available storage, then retry."
-                        : "Browser translation ready · English → French and Spanish"}
-        </p>
-        <div className="actions">
-          {engine !== "cloud" &&
-            !mic.listening &&
-            ["download", "failed", "loading"].includes(mode) && (
-              <button className="outline" onClick={download}>
-                <Languages size={18} />
-                {mode === "loading"
-                  ? "Cancel download"
-                  : mode === "failed"
-                    ? "Retry language packs"
-                    : "Download language packs"}
-              </button>
-            )}
-          <button
-            className={mic.listening ? "danger" : "primary"}
-            disabled={
-              !mic.listening &&
-              (!isWebSocketConnected ||
-                loadingTerms ||
-                !settings?.speech ||
-                !route.ready ||
-                pending > 0)
-            }
-            onClick={() =>
-              mic.listening
-                ? mic.stop()
-                : mic.start((en, id, at) => send({ en }, false, id, at))
-            }
-          >
-            {mic.listening ? (
-              <>
-                <MicOff size={18} />
-                Pause service
-              </>
-            ) : (
-              <>
-                <Mic size={18} />
-                Start service
-              </>
-            )}
-          </button>
-        </div>
-        <p role="status" className="muted">
-          Transcription · {mic.status}
-        </p>
         {missed > 0 && (
           <p role="alert">
             Caption queue full. Skipped {missed} captions during this session.
@@ -289,41 +324,6 @@ export function Publisher({
             </p>
           </details>
         )}
-        {mic.audioState && (
-          <div className="audio-source" role="status">
-            <Radio size={17} aria-hidden />
-            <div>
-              <strong>
-                {mic.audioState === "livekit"
-                  ? "Original microphone · LiveKit"
-                  : mic.audioState === "connecting"
-                    ? "Connecting to LiveKit…"
-                    : "Original microphone · Short clips"}
-              </strong>
-              <p className="muted">
-                {mic.audioState === "clips" ? (
-                  settings?.livekit === false ? (
-                    "LiveKit is off on this Convex backend. Check the LiveKit settings and start the service again."
-                  ) : (
-                    "LiveKit is unavailable. English continues in short clips and may lag."
-                  )
-                ) : (
-                  <>
-                    <a
-                      className="listener-link"
-                      target="_blank"
-                      rel="noreferrer"
-                      href={`/listen/${code}`}
-                    >
-                      Open listener view
-                    </a>{" "}
-                    and select English to hear the mic.
-                  </>
-                )}
-              </p>
-            </div>
-          </div>
-        )}
         {settings && isWebSocketConnected && (
           <p className="muted">
             {settings.speech
@@ -332,8 +332,8 @@ export function Publisher({
           </p>
         )}
         {mic.audioNotice && <p role="alert">{mic.audioNotice}</p>}
-        {mic.error && <p role="alert">{mic.error}</p>}
-        {mic.listening && (
+
+        {mic.status === "Live" && (
           <p className="draft">{mic.draft || "Listening for English…"}</p>
         )}
         <form
@@ -415,10 +415,25 @@ export function Publisher({
       </div>
       {latest && (
         <div className="card latest" aria-live="polite">
-          <h2>Last sent</h2>
+          <div className="row">
+            <h2>
+              {held ? "Held caption" : "Last sent"} · #{latest.sequence}
+            </h2>
+            <button
+              type="button"
+              className="text-link"
+              onClick={() => setHeld(held ? undefined : latest)}
+            >
+              {held ? "Back to latest" : "Hold caption"}
+            </button>
+          </div>
+          <small className="muted">
+            {held
+              ? "New captions still go to listeners."
+              : "Updates with each published caption."}
+          </small>
           {study && <Teachings code={code} hostKey={hostKey} latest={latest} />}
           <VoiceStatus
-            glossary={glossary}
             key={"fr" + latest.sequence}
             code={code}
             hostKey={hostKey}
@@ -426,7 +441,6 @@ export function Publisher({
             line={latest}
           />
           <VoiceStatus
-            glossary={glossary}
             key={"es" + latest.sequence}
             code={code}
             hostKey={hostKey}
@@ -443,7 +457,6 @@ export function Publisher({
 }
 
 function VoiceStatus({
-  glossary,
   code,
   lang,
   hostKey,
@@ -451,7 +464,6 @@ function VoiceStatus({
 }: {
   code: string
   lang: "fr" | "es"
-  glossary?: string
   line: Caption
   hostKey: string
 }) {
@@ -459,21 +471,10 @@ function VoiceStatus({
   const repair = useMutation(api.rooms.repair)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState("")
-  async function retry(text?: string) {
+  async function retry(text: string) {
     setBusy(true)
     setProblem("")
     try {
-      if (!text) {
-        const local = await loadTranslators(AbortSignal.timeout(90000))
-        try {
-          text = (
-            await translate({ en: line.en }, { [lang]: local[lang] }, glossary)
-          )[lang]
-        } finally {
-          local.fr.destroy()
-          local.es.destroy()
-        }
-      }
       if (!text?.trim()) throw new Error()
       await repair({ code, hostKey, sequence, lang, text })
     } catch (error) {
@@ -507,13 +508,6 @@ function VoiceStatus({
         <p role="alert">
           {lang === "fr" ? "French" : "Spanish"} · {message}
         </p>
-        <button
-          className="text-link"
-          disabled={busy}
-          onClick={() => void retry()}
-        >
-          {busy ? "Retrying…" : "Retry with browser translation"}
-        </button>
         {problem && <p role="alert">{problem}</p>}
         <details>
           <summary>Enter translation manually</summary>

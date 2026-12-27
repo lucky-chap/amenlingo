@@ -82,7 +82,9 @@ export function matches(query: string, lines: Caption[], lang: Language) {
 export function connections(current: Guide, history: Guide[], lang: Language) {
   const indexed = current.lines.map((line) => ({ line, keys: terms(line.en) }))
   return history
-    .filter((g) => g.date < current.date)
+    .filter((g) =>
+      current.code && g.code ? g.code !== current.code : g.date !== current.date
+    )
     .flatMap((g) => {
       const pairs = g.lines.flatMap((old) => {
         const keys = terms(old.en)
@@ -98,13 +100,18 @@ export function connections(current: Guide, history: Guide[], lang: Language) {
           const language = line[lang] && old[lang] ? lang : "en"
           return [
             {
+              code: g.code,
               title: g.title,
               date: g.date,
+              relatedLine: old,
+              currentLine: line,
+              thenSequence: old.sequence,
+              nowSequence: line.sequence,
               then: old[language],
               now: line[language],
               language,
               score: common.length,
-              topic: common.map((k) => now.get(k)).join(", "),
+              topic: common.join(", "),
             },
           ]
         })
@@ -112,7 +119,6 @@ export function connections(current: Guide, history: Guide[], lang: Language) {
       return pairs.sort((a, b) => b.score - a.score).slice(0, 1)
     })
     .sort((a, b) => b.score - a.score || b.date - a.date)
-    .slice(0, 3)
 }
 
 export function remember(history: Guide[], guide: Guide) {
@@ -170,4 +176,24 @@ export function recentRooms(raw: string | null, now = Date.now()): Recent[] {
         typeof r.connected === "boolean"
     )
     .slice(0, 20)
+}
+
+// A common token lets a multilingual search find an English-only caption.
+export function searchTerms(text: string) {
+  return [...terms(text).keys()].slice(0, 8)
+}
+export function searchable(line: Caption) {
+  const text = [line.en, line.fr, line.es].filter(Boolean).join(" ")
+  return (
+    text +
+    " " +
+    [...terms(text).keys()]
+      .filter((key) => groups.some((g) => g[0] === key))
+      .join(" ")
+  )
+}
+export function concepts(text: string) {
+  return [...terms(text).keys()].filter((key) =>
+    groups.some((group) => group[0] === key)
+  )
 }

@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { convexTest } from "convex-test"
+import workflow from "@convex-dev/workflow/test"
 import rateLimiter from "@convex-dev/rate-limiter/test"
 import schema from "../convex/schema"
 import { api, internal } from "../convex/_generated/api"
@@ -9,6 +10,7 @@ const modules = import.meta.glob("../convex/**/*.ts")
 function setup() {
   const t = convexTest(schema, modules)
   rateLimiter.register(t)
+  workflow.register(t)
   return t
 }
 

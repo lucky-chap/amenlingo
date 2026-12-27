@@ -1308,9 +1308,6 @@ body:has(.study-reader[open]) {
 .connections a span {
   min-width: 0;
 }
-.connections a small {
-  max-width: 45%;
-}
 .study .guide-notes {
   margin-top: 18px;
 }
@@ -1688,4 +1685,179 @@ html {
   * {
     transition: none !important;
   }
+}
+
+.service-start {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.service-start h2 {
+  margin: 0;
+}
+.service-check {
+  margin-left: 6px;
+  vertical-align: -0.2em;
+  color: var(--accent);
+}
+.service-health {
+  background: light-dark(#f1f2f3, #252729);
+  border-radius: 16px;
+  padding: 16px;
+  margin: 16px 0;
+  font-size: 0.94rem;
+}
+.service-health dl {
+  margin: 10px 0 0;
+}
+.service-health dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.service-health dt {
+  color: var(--muted);
+}
+.service-health dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 600;
+}
+.connecting::before {
+  content: "";
+  display: inline-block;
+  vertical-align: -0.12em;
+  margin-right: 0.55em;
+  width: 0.85em;
+  height: 0.85em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .connecting::before {
+    animation: service-spin 0.85s linear infinite;
+  }
+}
+@keyframes service-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.study blockquote {
+  margin: 12px 0;
+  padding: 8px 14px;
+  border-left: 3px solid var(--accent);
+  font-family: var(--serif);
+  overflow-wrap: anywhere;
+}
+.chat-intro {
+  padding-top: 8px;
+}
+.ask-options {
+  display: grid;
+  gap: 8px;
+  margin: 14px auto;
+  max-width: 32rem;
+}
+.ask-options button {
+  text-align: left;
+  justify-content: flex-start;
+  background: var(--tint);
+  color: var(--ink);
+  padding: 10px 14px;
+  white-space: normal;
+  height: auto;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 480px) {
+  .service-start button {
+    width: 100%;
+  }
+}
+
+.discover, .concept-map {
+  margin: 20px 0;
+  padding: 18px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+.discover input { margin-top: 8px; background: var(--panel); }
+.passage-results a {
+  display: grid;
+  gap: 5px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  font-weight: 400;
+  justify-content: stretch;
+}
+.passage-results a:hover strong, .transcript a { color: var(--accent); text-decoration: underline; }
+.passage-results small { max-width: none; text-align: left; color: var(--muted); }
+.transcript p { padding: 10px; border-radius: 10px; overflow-wrap: anywhere; }
+.transcript .focused { background: var(--tint); border-left: 3px solid var(--accent); }
+#passage { scroll-margin-top: 24px; }
+.map-root, .map-branches {display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:center;}
+.map-root {font-family: var(--serif); text-align:center; font-weight:600; overflow-wrap:anywhere;}
+.map-branches {margin-top:20px; border-top:1px solid var(--line); position:relative; padding:12px 0;}
+.map-branches::before {content:"";position:absolute;left:50%;height:20px;bottom:100%;border-left:1px solid var(--line);}
+.map-branches button {border:1px solid var(--line); color:var(--accent); background:var(--panel); border-radius:24px; padding:8px 14px;}
+.map-branches button[aria-pressed=true] {background:var(--button); color:var(--on-button);}
+
+.study-loading {
+  margin: 20px auto;
+  color: var(--muted);
+  text-align: center;
+  font-size: 0.95rem;
+}
+.study-loading .guide-grid {
+  margin-top: 16px;
+}
+.loading-card {
+  padding: 12px 12px 20px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--panel);
+}
+.loading-cover,
+.loading-line {
+  background: var(--line);
+  border-radius: 14px;
+}
+.loading-cover {
+  aspect-ratio: 2;
+}
+.loading-line {
+  height: 1em;
+  margin: 16px 6px 6px;
+}
+.loading-line.short {
+  width: 45%;
+  height: 0.8em;
+}
+.loading-guide {
+  max-width: 660px;
+  margin: 32px auto;
+}
+.loading-guide > .loading-line {
+  margin-inline: auto;
+}
+.loading-guide .heading {
+  height: 2.5em;
+  width: 80%;
+  margin-bottom: 36px;
+}
+.loading-guide .loading-card {
+  padding: 24px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .loading-line, .loading-cover {
+    animation: study-pulse 1.2s ease-in-out infinite alternate;
+  }
+}
+@keyframes study-pulse {
+  from { opacity: 0.45; }
+  to { opacity: 1; }
 }

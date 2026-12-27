@@ -1,11 +1,14 @@
+import { ConceptMap, Transcript, passageUrl, topicLabel } from "./discover"
+import { useDemoVisibility } from "@/hooks/use-demo-visibility"
 import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import type { FunctionReturnType } from "convex/server"
 import { Scripture } from "./scripture"
 import { serviceReferences } from "@/lib/scripture"
+import { highlights } from "@/lib/study"
 import { studyThemes } from "@/lib/companion"
 import Link from "next/link"
-import { Companion } from "./companion"
+import { ArchiveExcerpt, Companion } from "./companion"
 import { Bookmark, Check, X } from "lucide-react"
 import { useRef, useState } from "react"
 import type { Room, Caption, Language } from "@/lib/service"
@@ -140,7 +143,11 @@ export function Study(props: StudyProps) {
   )
 }
 function PublishedStudy(props: StudyProps & { id: string }) {
-  const detail = useQuery(api.study.detail, { id: props.id })
+  const { hidden } = useDemoVisibility()
+  const detail = useQuery(api.study.detail, {
+    id: props.id,
+    includeDemos: !hidden,
+  })
   return (
     <GuideView
       {...props}
@@ -151,26 +158,21 @@ function PublishedStudy(props: StudyProps & { id: string }) {
 }
 export function GuideView({
   published,
+  initialLine,
   room,
   lang,
   saved,
   size,
   share,
-}: StudyProps & { published?: Published }) {
+}: StudyProps & { published?: Published; initialLine?: number }) {
   const t = copy[lang]
   const [link, setLink] = useState("")
   const teachings = room.teachings?.map((c) => c[lang] ?? c.en) ?? []
   const [tab, setTab] = useState(0)
   const tabs = {
-    en: ["Study guide", "Ask AI", "Connections", "Search", "Scripture"],
-    fr: ["Guide d’étude", "Demander à l’IA", "Liens", "Recherche", "Écritures"],
-    es: [
-      "Guía de estudio",
-      "Preguntar a la IA",
-      "Conexiones",
-      "Buscar",
-      "Escrituras",
-    ],
+    en: ["Study guide", "Ask AI", "Connections", "Scripture"],
+    fr: ["Guide d’étude", "Demander à l’IA", "Liens", "Écritures"],
+    es: ["Guía de estudio", "Preguntar a la IA", "Conexiones", "Escrituras"],
   }[lang]
   const dialog = useRef<HTMLDialogElement>(null)
   const refs = serviceReferences(room)
@@ -179,23 +181,33 @@ export function GuideView({
   ].join(" · ")
   const study = published?.study?.[lang]
   const themes = studyThemes(room.guide ?? [], lang)
+  const samples = room.guide ?? []
+  const quotes = [
+    ...new Set([
+      ...teachings,
+      ...highlights(
+        samples.map((c) => ({ ...c, [lang]: c[lang] || c.en })),
+        lang
+      ).map((c) => c.text),
+    ]),
+  ].slice(0, Math.max(3, teachings.length))
+  const excerptLabel = {
+    en: "From the sermon",
+    fr: "Extraits du message",
+    es: "Fragmentos del sermón",
+  }[lang]
   const focus = themes.join(" · ") || room.title
   const reference = room.scripture?.pin || refs[0]
-  const first =
-    teachings[0] ??
-    (themes.length
-      ? {
-          en: `As you revisit “${room.title}”, listen for how the preacher develops the theme of ${focus}. What problem does the message address, and what response does it invite?`,
-          fr: `En reprenant « ${room.title} », suivez le thème de ${focus}. À quel problème le message répond-il ? Quelle réponse propose-t-il ?`,
-          es: `Al repasar «${room.title}», sigue el tema de ${focus}. ¿Qué problema aborda el mensaje y qué respuesta propone?`,
-        }[lang]
-      : reference
-        ? {
-            en: `Read ${reference} alongside “${room.title}”. What connection did the preacher make between this passage and the message?`,
-            fr: `Relisez ${reference}. Quel lien avec « ${room.title} » le prédicateur a-t-il fait ?`,
-            es: `Lee ${reference}. ¿Cómo relacionó el predicador este pasaje con «${room.title}»?`,
-          }[lang]
-        : t.intro)
+  const first = quotes[0]
+  const reflection = themes.length
+    ? {
+        en: `What does this excerpt reveal about ${focus}? Describe one decision it could change this week.`,
+        fr: `Que révèle cet extrait sur ce thème « ${focus} » ? Quelle décision pourrait-il changer cette semaine ?`,
+        es: `¿Qué revela este fragmento sobre «${focus}»? ¿Qué decisión podría cambiar esta semana?`,
+      }[lang]
+    : first
+      ? t.selected
+      : t.intro
   const context = reference
     ? {
         en: `Read ${reference} in context. Who is speaking and to whom? Identify the phrase that most closely supports the preacher’s point. Which part is an application to our lives today?`,
@@ -220,19 +232,27 @@ export function GuideView({
     : [
         {
           heading: lead,
-          items: [room.guide?.length || teachings.length ? first : empty],
+          items: [first || empty],
         },
         {
           heading: t.begin,
-          items: [teachings.length ? t.selected : t.questions[0]],
+          items: [reflection],
         },
-        ...(teachings.length > 1
-          ? [{ heading: t.teachings, items: teachings.slice(1) }]
+        ...(quotes.length > 1
+          ? [{ heading: t.teachings, items: quotes.slice(1) }]
           : []),
         { heading: t.deeper, items: [context] },
         { heading: t.practice, items: [t.action] },
         { heading: t.reflect, items: t.questions },
       ]
+  const archiveExcerpts = published?.partner.related
+    .filter(
+      (item) =>
+        !published.links.some(
+          (link) => link.date === item.date && link.title === item.title
+        )
+    )
+    .map((item) => <ArchiveExcerpt key={item.date} item={item} lang={lang} />)
   const connection = published?.links[0]
   if (connection)
     sections.push({
@@ -247,7 +267,10 @@ export function GuideView({
     })
   const downloadable = [
     ...sections,
-    ...(passages ? [{ heading: tabs[4], items: [passages] }] : []),
+    ...(study && quotes.length
+      ? [{ heading: excerptLabel, items: quotes }]
+      : []),
+    ...(passages ? [{ heading: tabs[3], items: [passages] }] : []),
     ...(saved.length
       ? [{ heading: t.saved, items: saved.map((c) => c[lang] ?? c.en) }]
       : []),
@@ -258,11 +281,34 @@ export function GuideView({
   ].join("\n\n")
   const long =
     sections.flatMap((section) => section.items).join(" ").length > 420
+  function comparisonPrompt(item: string) {
+    if (!connection) return item
+    const start = item.indexOf(connection.title)
+    if (start < 0) return item
+    return (
+      <>
+        {item.slice(0, start)}
+        <Link
+          className="text-link"
+          href={passageUrl(
+            connection.id,
+            lang,
+            connection.preview[lang].thenSequence
+          )}
+        >
+          {connection.title} ↗
+        </Link>
+        {item.slice(start + connection.title.length)}
+      </>
+    )
+  }
   const fullStudy = sections.map((section) => (
     <div key={section.heading}>
       <h3>{section.heading}</h3>
       {section.items.map((item, i) => (
-        <p key={i}>{item}</p>
+        <p key={i}>
+          {section.heading === tabs[2] ? comparisonPrompt(item) : item}
+        </p>
       ))}
     </div>
   ))
@@ -273,15 +319,77 @@ export function GuideView({
         {tabs.map((label, i) =>
           (i === 1 && !room.partner?.ask) ||
           (i === 2 && !room.partner && !published) ||
-          (i === 4 && !passages) ? null : (
+          (i === 3 && !passages) ? null : (
             <button key={i} aria-pressed={tab === i} onClick={() => setTab(i)}>
               {label}
             </button>
           )
         )}
       </div>
-      <Companion key={lang} room={room} lang={lang} tab={tab} />
-      {tab === 4 && (
+      {published?.writing && !study && (
+        <p
+          role="status"
+          className={published.writing === "pending" ? "connecting" : "muted"}
+        >
+          {published.writing === "pending"
+            ? {
+                en: "Writing your study in the background. You can leave and return.",
+                fr: "Rédaction du guide en arrière-plan. Vous pouvez revenir plus tard.",
+                es: "Preparando la guía en segundo plano. Puedes volver más tarde.",
+              }[lang]
+            : {
+                en: "Study writing unavailable. Read the source material below.",
+                fr: "Rédaction indisponible. Lisez les extraits ci-dessous.",
+                es: "Redacción no disponible. Lee los fragmentos.",
+              }[lang]}
+        </p>
+      )}
+      {tab === 0 && published && !published.lineCount && initialLine && (
+        <div id="passage" className="transcript">
+          <h3>{excerptLabel}</h3>
+          {[...samples, ...(room.teachings ?? [])]
+            .filter((c) => c.sequence === initialLine)
+            .slice(0, 1)
+            .map((line) => (
+              <p className="focused" key={line.sequence}>
+                #{line.sequence} {line[lang] || line.en}
+              </p>
+            ))}
+        </div>
+      )}
+      {tab === 0 && published && !!published.lineCount && (
+        <details className="guide-notes" id="passage" open={!!initialLine}>
+          <summary>
+            {
+              {
+                en: published.demo ? "Study text" : "Full transcript",
+                fr: published.demo
+                  ? "Texte de l’étude"
+                  : "Transcription complète",
+                es: published.demo
+                  ? "Texto del estudio"
+                  : "Transcripción completa",
+              }[lang]
+            }{" "}
+            · {published.lineCount}
+          </summary>
+          <Transcript
+            id={published.guideId}
+            total={published.lineCount}
+            lang={lang}
+            initial={initialLine}
+          />
+        </details>
+      )}
+      <Companion
+        demo={published?.demo}
+        links={published?.links}
+        key={lang}
+        room={room}
+        lang={lang}
+        tab={tab}
+      />
+      {tab === 3 && (
         <Scripture
           tabbed
           captions={room.captions}
@@ -303,49 +411,92 @@ export function GuideView({
               }[lang]
             }
           </h3>
-          {published.links.map((link, index) => {
-            const earlier = link.preview[lang]
+          {published.links.map((link) => {
+            const related = link.preview[lang]
             const [practice, compare, open, missing] = {
               en: [
                 "Practice",
                 "How does each sermon put this teaching into practice? What changes when you read them together?",
-                "Open earlier guide",
+                "Open related guide",
                 "Open the guide to explore its study prompts.",
               ],
               fr: [
                 "Mise en pratique",
                 "Comment chaque message applique-t-il cet enseignement ? Que découvrez-vous en les lisant ensemble ?",
-                "Lire le guide précédent",
+                "Lire le guide associé",
                 "Ouvrez le guide pour voir ses questions.",
               ],
               es: [
                 "Aplicación",
                 "¿Cómo aplica cada sermón esta enseñanza? ¿Qué descubres al leerlos juntos?",
-                "Abrir guía anterior",
+                "Abrir guía relacionada",
                 "Abre la guía para ver sus preguntas.",
               ],
             }[lang]
             return (
-              <details className="comparison" key={link.id} open={index === 0}>
+              <details className="comparison" key={link.id}>
                 <summary>
                   {link.title}
                   <small>
-                    {[...link.shared, link.theme].filter(Boolean).join(" · ") ||
-                      link.reason}
+                    {[...link.shared, topicLabel(link.theme, lang)]
+                      .filter(Boolean)
+                      .join(" · ") || link.reason}
                   </small>
                 </summary>
                 <div className="pair">
                   {[
-                    { title: link.title, ...earlier },
+                    {
+                      title: link.title,
+                      ...related,
+                      quote: related.pair?.then,
+                    },
                     {
                       title: room.title,
+                      quote: related.pair?.now,
                       teaching: sections[0].items[0],
                       practice: study?.[3],
                     },
                   ].map((item, i) => (
                     <article key={i}>
-                      <h4>{item.title}</h4>
-                      <p>{item.teaching || missing}</p>
+                      <h4>
+                        {i === 0 ? (
+                          <Link
+                            href={passageUrl(
+                              link.id,
+                              lang,
+                              link.preview[lang].thenSequence
+                            )}
+                          >
+                            {item.title} ↗
+                          </Link>
+                        ) : (
+                          <button
+                            className="text-link"
+                            onClick={() => setTab(0)}
+                          >
+                            {item.title}
+                          </button>
+                        )}
+                      </h4>
+                      {item.quote && (
+                        <blockquote lang={related.pair?.language}>
+                          {item.quote}
+                          {i === 1 && related.nowSequence && (
+                            <Link
+                              href={passageUrl(
+                                published.guideId,
+                                lang,
+                                related.nowSequence
+                              )}
+                            >
+                              #{related.nowSequence} ↗
+                            </Link>
+                          )}
+                        </blockquote>
+                      )}
+                      {item.teaching !== item.quote && (
+                        <p>{item.teaching || (item.quote ? null : missing)}</p>
+                      )}
                       {item.practice && (
                         <>
                           <strong>{practice}</strong>
@@ -355,30 +506,47 @@ export function GuideView({
                     </article>
                   ))}
                 </div>
-                <p>{compare}</p>
-                <Link href={"/recent/" + link.id}>{open} ↗</Link>
+                <p>
+                  {related.pair
+                    ? {
+                        en: "Which words change the emphasis? Choose one action that would put both excerpts into practice.",
+                        fr: "Quels mots changent la perspective ? Choisissez une action qui mette les deux extraits en pratique.",
+                        es: "¿Qué palabras cambian el enfoque? Elige una acción que ponga ambos fragmentos en práctica.",
+                      }[lang]
+                    : compare}
+                </p>
+                <Link
+                  href={passageUrl(
+                    link.id,
+                    lang,
+                    link.preview[lang].thenSequence
+                  )}
+                >
+                  {open} ↗
+                </Link>
               </details>
             )
           })}
-          {published.partner.related
-            .filter(
-              (item) =>
-                !published.links.some((link) => link.title === item.title)
-            )
-            .map((item) => (
-              <p key={item.date}>{item.title}</p>
-            ))}
-          {!published.links.length && !published.partner.related.length && (
-            <p>
-              {
+          {archiveExcerpts}
+          <ConceptMap
+            demo={published.demo}
+            title={room.title}
+            topics={published.topics ?? []}
+            lang={lang}
+          />
+          {!published.links.length &&
+            !published.partner.related.length &&
+            !published.topics?.length && (
+              <p>
                 {
-                  en: "No earlier matches yet.",
-                  fr: "Aucun lien pour le moment.",
-                  es: "Sin coincidencias anteriores.",
-                }[lang]
-              }
-            </p>
-          )}
+                  {
+                    en: "No related sermons yet.",
+                    fr: "Aucun lien pour le moment.",
+                    es: "Aún no hay sermones relacionados.",
+                  }[lang]
+                }
+              </p>
+            )}
         </div>
       )}
       <div hidden={tab !== 0}>
@@ -397,8 +565,15 @@ export function GuideView({
           <>
             <h3>{sections[0].heading}</h3>
             <p>{sections[0].items[0]}</p>
+            {!study && first && <p>{reflection}</p>}
+            {study && (
+              <>
+                <h3>{t.practice}</h3>
+                <p>{study[3]}</p>
+              </>
+            )}
             {passages && (
-              <button className="reference-link" onClick={() => setTab(4)}>
+              <button className="reference-link" onClick={() => setTab(3)}>
                 {[room.scripture?.pin, ...refs]
                   .filter(Boolean)
                   .slice(0, 3)
@@ -427,6 +602,31 @@ export function GuideView({
           </>
         ) : (
           fullStudy
+        )}
+        {published && published.links.length > 0 && (
+          <div className="connections">
+            <h3>
+              {
+                {
+                  en: "Related sermons",
+                  fr: "Messages associés",
+                  es: "Sermones relacionados",
+                }[lang]
+              }
+            </h3>
+            {published.links.map((link) => (
+              <Link
+                key={link.id}
+                href={passageUrl(
+                  link.id,
+                  lang,
+                  link.preview[lang].thenSequence
+                )}
+              >
+                <span>{link.title} ↗</span>
+              </Link>
+            ))}
+          </div>
         )}
         {published && (
           <PrivateNotes

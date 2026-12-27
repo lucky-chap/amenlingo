@@ -1,3 +1,4 @@
+import { StudyLoading } from "@/components/study-loading"
 import { useEffect, useState } from "react"
 import { BookOpen } from "lucide-react"
 import {
@@ -15,7 +16,6 @@ import type { Caption, Language, Room } from "@/lib/service"
 const copy = {
   en: {
     heading: "Scripture",
-    loading: "Loading passage…",
     error: "Passage unavailable.",
     retry: "Try again",
     version: "Bible version",
@@ -24,7 +24,6 @@ const copy = {
   },
   fr: {
     heading: "Lecture biblique",
-    loading: "Chargement du passage…",
     error: "Passage indisponible.",
     retry: "Réessayer",
     version: "Version biblique",
@@ -33,7 +32,6 @@ const copy = {
   },
   es: {
     heading: "Lectura bíblica",
-    loading: "Cargando pasaje…",
     error: "Pasaje no disponible.",
     retry: "Reintentar",
     version: "Versión bíblica",
@@ -78,7 +76,7 @@ function PassageText({ passage, lang, edition }: Props) {
       controller.abort()
     }
   }, [book, chapter, start, last, lang, attempt, edition])
-  if (result === undefined) return <p role="status">{strings.loading}</p>
+  if (result === undefined) return <StudyLoading lang={lang} view="passage" />
   if (!result)
     return (
       <p role="status">
@@ -199,7 +197,13 @@ export function Scripture({
     <aside className="scripture" style={{ fontSize: 16 + size * 3 }}>
       <h2>
         <BookOpen size={18} aria-hidden />
-        {copy[lang].heading}
+        {tabbed
+          ? {
+              en: "Reference Scripture",
+              fr: "Passages bibliques de référence",
+              es: "Escrituras de referencia",
+            }[lang]
+          : copy[lang].heading}
       </h2>
       <label>
         {copy[lang].version}

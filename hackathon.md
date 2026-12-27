@@ -3,25 +3,24 @@
 - **Project:** SermonBridge
 - **Event:** Build Break
 - **What it does:** Shares captions, the original English microphone and AI-spoken French and Spanish translations with listeners who join by code, link or QR.
-- **Live app:** not deployed
-- **Repo:** none
-- **Frontend:** not deployed
-- **Convex deployment:** unknown
-- **Components:** @convex-dev/rate-limiter
+- **Live app:** https://sermon-bridge-seven.vercel.app
+- **Repo:** https://github.com/lucky-chap/sermon-bridge
+- **Frontend:** Vercel
+- **Convex deployment:** https://glad-civet-826.convex.cloud
+- **Components:** @convex-dev/rate-limiter, @convex-dev/workflow
 - **Partner stack:** convex, assemblyai, sentry, supermemory
-- **Convex features:** schema, tables, indexes, queries, mutations, actions, file storage, realtime queries, scheduled functions, registered component
+- **Convex features:** schema, tables, indexes, queries, mutations, actions, file storage, realtime queries, scheduled functions, full-text search, registered components
 - **Auth:** none
 - **AI models:** assemblyai-stt-3-7-realtime, assemblyai-tts-1-1, granite-4.0-h-micro (optional Cloudflare Workers AI)
 - **Started:** 2026-12-23T10:40:50Z
-- **Last updated:** 2026-12-25T10:10:00Z
+- **Last updated:** 2026-12-27T02:16:04Z
 
 ## Partner evidence
 
-- **Supermemory:** Connected study guides use namespace-scoped passage search and document ingestion in convex/study.ts. Tested with simulated responses only.
-
-- **Convex:** Interpreter invites and expiring assignments, room-scoped glossaries, sampled study guides and anonymous listener heartbeats use Convex. Realtime rooms and channel subscriptions share captions and ordered clips. Mutations store MP3 or WAV files and metadata together. Scheduled functions expire audio and rooms. Rate limiting covers creation, publishing and provider use (`convex/rooms.ts`, `convex/audio.ts`, `convex/access.ts`, `convex/convex.config.ts`).
+- **Convex:** Interpreter invites and expiring assignments, room-scoped glossaries, full transcripts, indexed passage search, durable guide writing and anonymous listener heartbeats use Convex. Realtime rooms and channel subscriptions share captions and ordered clips. Mutations store MP3 or WAV files and metadata together. Scheduled functions expire audio and rooms. Rate limiting covers creation, publishing and provider use (`convex/rooms.ts`, `convex/audio.ts`, `convex/study.ts`, `convex/access.ts`, `convex/convex.config.ts`).
 - **AssemblyAI:** When configured, the host streams PCM using a temporary token and the server synthesizes translated turns. Token issuance worked in cloud development. Transcription and synthesis tests used simulated responses (`lib/live-mic.ts`, `convex/providers.ts`, `convex/speech.ts`).
 - **Sentry:** Optional browser events report a screen and a fixed issue category. Live delivery remains untested (`lib/report.ts`, `app/error.tsx`, `components/publisher.tsx`).
+- **Supermemory:** A direct live search retrieved all five public demo adaptations in a separate namespace. Scheduled multilingual uploads use simulated provider responses in tests (`convex/study.ts`, `tests/rooms.test.ts`).
 
 ## Log
 
@@ -222,3 +221,77 @@ All 252 tests, both TypeScript checks, lint and production build passed. Isolate
 The header and hero now share the waveform tile. Updated the favicon to match. Generated 105 AssemblyAI MP3s from the two public sample scripts in three languages. The demo plays static clips and falls back to browser speech on playback failures. Regeneration checks the script manifest and skips unchanged files.
 
 All 256 tests, both TypeScript checks, lint and production build passed. Automated tests simulated audio failures and autoplay restrictions. FFmpeg decoded all 105 live-generated clips and the manifest check passed. Chromium on the local production server with browser speech disabled verified the logo, both demos, the three languages, pause, resume, automatic advancement and skipping. Full pronunciation review and physical phone testing remain outstanding.
+
+### 2026-12-26 - Live phone and laptop audio check
+
+The builder reported that live audio worked, but playback from a nearby phone fed back into the laptop microphone. Repeat with headphones to confirm the loop stops. Latency and continuity across all three languages remain unmeasured in this check.
+
+### 2026-12-26 - Service readiness and study tools
+
+Recorded the builder’s Vercel URL. Moved Start above the host controls and added progress for room setup, AssemblyAI and LiveKit. Cloudflare handles automatic translation. Removed the host Scripture panel and made French the initial reader language. Added a headphone reminder, excerpts and practical study previews. Ask AI offers editable questions and prioritizes matching saved lines. Connections shows paired excerpts.
+
+All 258 tests, lint, both TypeScript checks and the Webpack production build passed. Local Chromium fixtures at 320, 390 and 1200 px covered startup gating, LiveKit progress, default French, paired excerpts and simulated chat. Turbopack could not bind a local port. No deployment or live provider test for these changes. Check startup with physical devices and review answer quality on real services.
+
+### 2026-12-27 - Speech buffering and host controls
+
+The builder reported delayed transcription and a reconnect warning. The cause remains unknown. The host now buffers brief upload stalls before reconnecting and requests earlier final captions for long phrases. A grey panel shows readiness checks, queue sizes and dropped audio. Hosts can hold one caption while publication continues.
+
+All 260 tests, lint and both TypeScript checks passed. Simulated sockets verified ordered catch-up and recovery after sustained congestion. No deployment, visual check or live provider test for these changes. Check phrase boundaries and latency with fast speech on a real connection.
+
+### 2026-12-27 - Related sermons and guide search
+
+Added public guide links and expandable Supermemory excerpts for archive-only results. Convex returns dates with comparison links to distinguish repeated titles. Moved search into the guide and included written study text and English originals. Updated the Scripture panel heading.
+
+All 261 tests, lint and both TypeScript checks passed locally. Fixtures covered guide dates and multilingual matching. No live archive or browser check. Search remains limited to retained material.
+
+### 2026-12-27 - Full transcripts and linked study
+
+New rooms retain every published caption and available translations. Added search across the library, linked context, an interactive topic map and comparisons backed by passages from different services. Older guides can index their existing excerpts. Convex Workflow reads the transcript in sections and preserves completed languages across retries. Supermemory receives numbered multilingual sections when enabled. Updated the host notice to explain public retention.
+
+All 265 tests, lint, both TypeScript checks and the Webpack build passed. Local Convex accepted the schema and component. Chromium checked synthetic French search, refresh, concept navigation and links between two local guides, with width checks at 320, 390 and 1200 px. Simulated provider tests covered 155 captions, unsampled evidence, multilingual indexing, partial failures and cross-service citations. Live model quality, archive ingestion and provider costs still need verification. No cloud deployment.
+
+### 2026-12-27 - Related sermons in both directions
+
+Convex checks older and newer guides when a reader opens a study. Related sermons shows linked titles, dates and shared themes or passages. Paired excerpts and archive-only results expand in Connections.
+
+All 266 tests, lint and both TypeScript checks passed locally. Simulated guides verified links after later publication, matching across languages and distinct guides with identical dates and titles. Candidate and result limits still apply. No cloud deployment or live sermon check.
+
+### 2026-12-27 - Shared faith collection
+
+Recent seeds five attributed multilingual study adaptations once in Convex. Readers can hide the collection and its search results on this browser. Demo comparisons and Supermemory use separate material from recorded services. Removed the guide search, outdated transcript warning and extra labels beside related titles.
+
+All 267 tests, lint and both TypeScript checks passed locally. Chromium at 390 px verified five cards, visibility after refresh, four links and paired study passages. Direct live Supermemory uploads and search returned all five adaptations. Automated tests simulated the scheduled provider calls. No cloud app deployment or live demo chat test. Account preferences await authentication.
+
+### 2026-12-27 - Faith collection labels
+
+Kept the Demo label on sample cards and removed it from study headings and search results. Renamed the visibility controls to Hide collection and Show collection. Targeted lint and both TypeScript checks passed. No browser check or deployment for this wording change.
+
+### 2026-12-27 - Five Sundays with Obed
+
+In the demo, Obed preaches a five-week series on faith shaped by Charles Spurgeon’s teaching. The sample services run from November 22 through December 20, 2026. The dates simulate a congregation returning each week. Each multilingual study uses contemporary illustrations and credits the original sermon. Existing links still work after the collection refreshes.
+
+All 268 tests, lint and both TypeScript checks passed locally. Simulated migration covered bookmarks and search updates. Local Chromium verified the byline, date, source credit, hidden collection and four related links. A direct live Supermemory search retrieved all five revised studies in a separate namespace. No cloud app deployment or live chat check.
+
+### 2026-12-27 - Corrected sample dates
+
+The configured cloud library still served publication years. Ran the existing seed refresh and verified the five Sunday dates in the cloud library, guide details, related links and search. All five archive submissions reported acceptance.
+
+Added a local fallback for bookmarks and queries opened before the refresh. All 268 tests, lint and both TypeScript checks passed. The fallback was tested with simulated old guides and has not been deployed.
+
+### 2026-12-27 - Guide source credits
+
+Removed the attribution link from the guide header in all three languages. The README lists the five sources together. Targeted lint and a source text check passed. No browser check or deployment.
+
+### 2026-12-27 - Unified Recent library and rehearsal
+
+Combined sample and recorded guides in one date-sorted grid. The browser preference controls sample visibility in the library, search and recorded guide comparisons. Added an editable preaching script and a three-page printable version.
+
+All 270 tests, both TypeScript checks and lint passed. Simulated captions produced four recognized references and five sample links. Tests covered mixed pagination and filtering. Local Chromium at 390 px verified one grid, hiding across reloads and revealing the samples. No live microphone test or cloud deployment for this change.
+
+### 2026-12-27 - Multilingual demo controls
+
+Both visibility labels follow the language selected in Recent. Local Chromium verified hiding and revealing the samples in all three languages and switching languages while hidden. Targeted lint and both TypeScript checks passed. The roadmap records the future move to the church dashboard. No deployment.
+
+### 2026-12-27 - Loading indicators
+
+Added library and guide placeholders and localized progress messages for search, pagination, transcripts and Scripture. All 270 tests, lint and both TypeScript checks passed. Local Chromium at 390 px with simulated network delay verified library, search, guide and transcript loading across three languages and reduced motion. No deployment or live Scripture provider check.

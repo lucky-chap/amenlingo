@@ -6,14 +6,17 @@ const guide = (date: number, en = "Trust", fr = "Confiance") => ({
   date,
   lines: [{ sequence: 1, en, fr }],
 })
-test("links earlier related excerpts only and shows both in the selected language", () => {
+test("links related excerpts in both directions and shows both in the selected language", () => {
   expect(
     connections(
       guide(10),
       [guide(10), guide(11), guide(2, "garden"), guide(1, "faith", "foi")],
       "fr"
     )
-  ).toMatchObject([{ date: 1, then: "foi", now: "Confiance" }])
+  ).toMatchObject([
+    { date: 11, topic: "faith" },
+    { date: 1, then: "foi", now: "Confiance" },
+  ])
   expect(
     connections(
       guide(10, "the people are here"),

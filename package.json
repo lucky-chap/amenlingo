@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@convex-dev/rate-limiter": "^0.5.0",
+    "@convex-dev/workflow": "0.5.1",
     "@fontsource-variable/dm-sans": "^5.3.1",
     "@fontsource-variable/lora": "^5.3.1",
     "@sentry/browser": "^11.29.0",

@@ -73,7 +73,7 @@ export function Reader({
   connected: boolean
 }) {
   const [packet, receive] = useState<Announcement>()
-  const [lang, setLang] = useState<Language>("en")
+  const [lang, setLang] = useState<Language>("fr")
   const [tab] = useState(() => crypto.randomUUID())
   const beat = useMutation(api.rooms.heartbeat)
   useEffect(() => {

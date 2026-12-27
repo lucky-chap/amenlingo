@@ -16,6 +16,7 @@ import type * as providers from "../providers.js";
 import type * as rooms from "../rooms.js";
 import type * as speech from "../speech.js";
 import type * as study from "../study.js";
+import type * as transcript from "../transcript.js";
 
 import type {
   ApiFromModules,
@@ -32,6 +33,7 @@ declare const fullApi: ApiFromModules<{
   rooms: typeof rooms;
   speech: typeof speech;
   study: typeof study;
+  transcript: typeof transcript;
 }>;
 
 /**
@@ -62,4 +64,5 @@ export declare const internal: FilterApi<
 
 export declare const components: {
   rateLimiter: import("@convex-dev/rate-limiter/_generated/component.js").ComponentApi<"rateLimiter">;
+  workflow: import("@convex-dev/workflow/_generated/component.js").ComponentApi<"workflow">;
 };

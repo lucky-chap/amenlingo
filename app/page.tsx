@@ -35,8 +35,8 @@ export default function Page() {
         </h1>
         <p>
           SermonBridge turns an English sermon into live captions and audio in
-          three languages. After the service, anyone can explore the teaching in
-          a public study guide.
+          three languages. After the service, anyone can search the public
+          transcript and explore the study guide.
         </p>
         <div className="entry-grid" id="join">
           <form

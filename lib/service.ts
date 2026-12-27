@@ -1,3 +1,4 @@
+import type { Doc } from "../convex/_generated/dataModel"
 import { ConvexError } from "convex/values"
 import type { FunctionReturnType } from "convex/server"
 import type { api } from "../convex/_generated/api"
@@ -7,7 +8,7 @@ type WatchedRoom = NonNullable<FunctionReturnType<typeof api.rooms.watch>>
 export type Room = Omit<WatchedRoom, "referenceRevision"> & {
   referenceRevision?: number
 }
-export type Caption = Room["captions"][number]
+export type Caption = Doc<"rooms">["captions"][number]
 export type Words = Omit<Caption, "sequence">
 export type Language = keyof Words
 

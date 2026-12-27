@@ -372,14 +372,14 @@ test.each([true, false])(
       port.onmessage?.({
         data: new Int16Array(1600).fill(quiet ? 0 : 1500).buffer,
       })
-    vi.advanceTimersByTime(1900)
+    vi.advanceTimersByTime(1400)
     frame(true)
     vi.advanceTimersByTime(100)
     frame(false)
     const requests = () =>
       ws.send.mock.calls.filter(([arg]) => arg === '{"type":"ForceEndpoint"}')
     expect(requests()).toHaveLength(0)
-    if (!pause) vi.advanceTimersByTime(2000)
+    if (!pause) vi.advanceTimersByTime(1500)
     frame(pause)
     expect(requests()).toHaveLength(1)
     ws.event(turn)
@@ -589,4 +589,45 @@ test("speech outage beyond a minute keeps healthy English clips running and caps
   mic.stop(true)
   await vi.advanceTimersByTimeAsync(30000)
   expect(mic.token).toHaveBeenCalledTimes(8)
+})
+
+test("brief socket congestion queues speech and drains it in order without reconnecting", async () => {
+  const mic = setup()
+  await mic.start()
+  const ws = sockets[0]
+  ws.event({ type: "Begin" })
+  ws.bufferedAmount = 65000
+  const frames = Array.from({ length: 20 }, () => new ArrayBuffer(3200))
+  frames.forEach((data, index) => {
+    if (index === 10) {
+      expect(ws.send).not.toHaveBeenCalled()
+      ws.bufferedAmount = 0
+    }
+    port.onmessage?.({ data })
+    vi.advanceTimersByTime(100)
+  })
+  expect(ws.send).toHaveBeenCalledTimes(20)
+  frames.forEach((frame, index) =>
+    expect(ws.send.mock.calls[index][0]).toBe(frame)
+  )
+  expect(mic.stats).toHaveBeenLastCalledWith(
+    expect.objectContaining({ bufferedMs: 0, interruptions: 0 })
+  )
+  mic.stop(true)
+})
+
+test("persistent speech congestion triggers recovery after two seconds", async () => {
+  const mic = setup()
+  await mic.start()
+  const ws = sockets[0]
+  ws.event({ type: "Begin" })
+  ws.bufferedAmount = 65000
+  feedSeconds(1)
+  vi.advanceTimersByTime(2000)
+  port.onmessage?.({ data: new ArrayBuffer(3200) })
+  expect(mic.status).toHaveBeenLastCalledWith("Reconnecting")
+  expect(mic.stats).toHaveBeenLastCalledWith(
+    expect.objectContaining({ bufferedMs: 1100, interruptions: 1 })
+  )
+  mic.stop(true)
 })

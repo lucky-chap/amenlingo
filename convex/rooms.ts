@@ -1,3 +1,6 @@
+import { start } from "@convex-dev/workflow"
+import { searchable } from "../lib/companion"
+import { retainTranslation } from "./transcript"
 import type { Doc } from "./_generated/dataModel"
 import { workersConfigured } from "./providers"
 import { HOUR } from "@convex-dev/rate-limiter"
@@ -93,6 +96,7 @@ export const create = mutation({
         ...(glossary && { glossary }),
         ...(namespace && { studyNamespace: namespace }),
         publishGuide: true,
+        retainTranscript: true,
         guide: [],
         attendance: true,
         ...(frenchPilot && { frenchPilot: true }),
@@ -309,6 +313,13 @@ export const publish = mutation({
       fr: fr?.trim() || undefined,
       es: es?.trim() || undefined,
     }
+    if (room.retainTranscript)
+      await ctx.db.insert("transcript", {
+        ...caption,
+        roomId: room._id,
+        published: false,
+        search: searchable(caption),
+      })
     const { found, cursor } = scan(caption.en, room.referenceCursor, true)
     if (cursor.tail && scan("", cursor).found.length)
       await ctx.scheduler.runAfter(settleMs, internal.rooms.settleReference, {
@@ -359,6 +370,10 @@ async function publishGuide(ctx: MutationCtx, room: Doc<"rooms">) {
   const guideId = await ctx.db.insert("guides", {
     title: room.title,
     date: room._creationTime,
+    ...(room.retainTranscript && {
+      transcriptRoom: room._id,
+      lineCount: room.captions.at(-1)?.sequence ?? 0,
+    }),
     guide: room.guide ?? [],
     teachings: room.teachings,
     scripture: room.scripture,
@@ -367,22 +382,36 @@ async function publishGuide(ctx: MutationCtx, room: Doc<"rooms">) {
     archiveStatus: room.studyNamespace ? "pending" : "unavailable",
   })
   await ctx.db.patch(room._id, { guideId })
+  await ctx.scheduler.runAfter(0, internal.study.indexLegacy,{})
+  if (room.retainTranscript && room.captions.length)
+    await ctx.scheduler.runAfter(0, internal.study.indexTranscript, {
+      guideId,
+      after: 0,
+    })
   if (
     workersConfigured() &&
     room.guide?.length &&
     (await limiter.limit(ctx, "writing")).ok
-  )
-    await ctx.scheduler.runAfter(0, internal.study.writeGuide, { guideId })
+  ) {
+    await ctx.db.patch(guideId, { writing: "pending" })
+    await start(ctx, internal.study.prepareGuide, { guideId })
+  }
   if (
     room.studyNamespace &&
     room.studyNamespace === studyNamespace() &&
     room.guide?.length &&
     (await limiter.limit(ctx, "studies")).ok
   ) {
-    await ctx.scheduler.runAfter(0, internal.study.archive, {
-      id: guideId,
-      roomId: room._id,
-    })
+    await ctx.scheduler.runAfter(
+      workersConfigured() && room.captions.some((c) => !c.fr || !c.es)
+        ? 42000
+        : 0,
+      internal.study.archive,
+      {
+        id: guideId,
+        roomId: room._id,
+      }
+    )
   } else if (room.studyNamespace) {
     await ctx.db.patch(guideId, { archiveStatus: "unavailable" })
     await ctx.db.patch(room._id, { archiveStatus: "unavailable" })
@@ -485,6 +514,7 @@ export const repair = mutation({
         { ...line, [lang]: text.trim() },
       ],
     })
+    await retainTranslation(ctx, room._id, sequence, lang, text.trim())
     await removeSegment(ctx, old)
     const id = await addSegment(ctx, {
       roomId: room._id,

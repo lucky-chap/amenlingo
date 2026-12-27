@@ -1,5 +1,6 @@
 "use client"
 
+import Link from "next/link"
 import { use, useRef, useState } from "react"
 import { Check, Copy, ExternalLink } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
@@ -18,12 +19,25 @@ export default function HostPage({
   const room = useQuery(api.rooms.watch, { code })
   if (room === undefined)
     return (
-      <p className="center" role="status">
+      <p className="center connecting" role="status">
         Opening service…
       </p>
     )
   if (!room) return <Notice>This service is unavailable or has expired.</Notice>
-  if (room.ended) return <Notice>Service ended.</Notice>
+  if (room.ended)
+    return (
+      <Notice>
+        Service ended.{" "}
+        {room.guideId && (
+          <Link
+            className="text-link"
+            href={"/recent/" + room.guideId + "?lang=en"}
+          >
+            Open study guide ↗
+          </Link>
+        )}
+      </Notice>
+    )
   return <Host key={code} code={code} room={room} />
 }
 
@@ -57,7 +71,6 @@ function Host({ code, room }: { code: string; room: Room }) {
                 try {
                   await end({ code, hostKey })
                   sessionStorage.removeItem("host-" + code)
-                  sessionStorage.removeItem("translation-" + code)
                 } catch (err) {
                   setEnding(false)
                   setError(
@@ -86,7 +99,7 @@ function Host({ code, room }: { code: string; room: Room }) {
           shutdownRef={shutdown}
           code={code}
           hostKey={hostKey}
-          latest={room.captions.at(-1)}
+          captions={room.captions}
         />
         <Share code={code} />
       </div>

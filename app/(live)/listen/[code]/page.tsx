@@ -16,7 +16,7 @@ export default function Listen({
   const room = useQuery(api.rooms.watch, { code: code.toUpperCase() })
   if (room === undefined)
     return (
-      <p className="center" role="status">
+      <p className="center connecting" role="status">
         Joining service…
       </p>
     )

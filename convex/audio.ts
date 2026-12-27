@@ -1,3 +1,4 @@
+import { retainTranslation } from "./transcript"
 import { revoke } from "./handoff"
 import { ConvexError, v } from "convex/values"
 import { internal } from "./_generated/api"
@@ -187,7 +188,7 @@ export const claim = internalMutation({
     const line = room?.captions.find((c) => c.sequence === clip.sequence)
     if (
       !room ||
-      room.ended ||
+      (room.ended && (!room.retainTranscript || line?.[clip.lang])) ||
       !line ||
       (room.speechUntil ?? 0) <= Date.now() ||
       Date.now() - clip._creationTime > 35000
@@ -218,6 +219,8 @@ export const translated = internalMutation({
     if (!clip || clip.status !== "generating" || clip.lang === "en")
       return false
     const room = await ctx.db.get("rooms", clip.roomId)
+    if (room?.retainTranscript)
+      await retainTranslation(ctx, room._id, clip.sequence, clip.lang, text)
     if (
       !room ||
       room.ended ||

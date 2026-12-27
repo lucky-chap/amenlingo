@@ -70,7 +70,32 @@ export const metadata = {
 }
 
 export default defineSchema({
+  transcript: defineTable({
+    demo: v.optional(v.boolean()),
+    roomId: v.optional(v.id("rooms")),
+    sequence: v.number(),
+    ...textFields,
+    guideId: v.optional(v.id("guides")),
+    published: v.boolean(),
+    search: v.string(),
+  })
+    .index("by_room_sequence", ["roomId", "sequence"])
+    .index("by_guide_sequence", ["guideId", "sequence"])
+    .searchIndex("words", {
+      searchField: "search",
+      filterFields: ["published", "guideId", "demo"],
+    }),
   guides: defineTable({
+    demo: v.optional(v.boolean()),
+    legacyIndexed: v.optional(v.boolean()),
+    transcriptRoom: v.optional(v.id("rooms")),
+    lineCount: v.optional(v.number()),
+    draft: v.optional(v.object({ notes: v.string(), after: v.number() })),
+    writing: v.optional(v.string()),
+    anchors: v.optional(
+      v.array(v.object({ sequence: v.number(), ...textFields }))
+    ),
+    topics: v.optional(v.array(v.string())),
     title: v.string(),
     date: v.number(),
     guide: v.array(v.object({ sequence: v.number(), ...textFields })),
@@ -87,8 +112,12 @@ export default defineSchema({
         es: v.optional(v.array(v.string())),
       })
     ),
-  }).index("by_date", ["date"]),
+  })
+    .index("by_date", ["date"])
+    .index("by_demo_date", ["demo", "date"])
+    .index("by_legacy", ["transcriptRoom", "legacyIndexed"]),
   rooms: defineTable({
+    retainTranscript: v.optional(v.boolean()),
     publishGuide: v.optional(v.boolean()),
     ...publicRoom,
     studyNamespace: v.optional(v.string()),

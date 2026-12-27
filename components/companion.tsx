@@ -1,100 +1,80 @@
+import { passageUrl } from "./discover"
 import { useAction } from "convex/react"
 import { api } from "@/convex/_generated/api"
+import Link from "next/link"
 import { ArrowUp } from "lucide-react"
 import { useState, useRef, useEffect } from "react"
-import { matches } from "@/lib/companion"
+import { studyThemes } from "@/lib/companion"
 import type { Language, Room } from "@/lib/service"
 
-const labels = {
-  en: [
-    "Sermon companion",
-    "Ask about a topic or phrase",
-    "Matching excerpts from this guide",
-    "No matching excerpt. Try another keyword.",
-  ],
-  fr: [
-    "Assistant du message",
-    "Rechercher un thème ou une phrase",
-    "Extraits correspondants du guide",
-    "Aucun extrait. Essayez un autre mot.",
-  ],
-  es: [
-    "Asistente del sermón",
-    "Busca un tema o una frase",
-    "Fragmentos de esta guía",
-    "Sin resultados. Prueba otra palabra.",
-  ],
+type Earlier = NonNullable<Room["partner"]>["related"][number]
+export function ArchiveExcerpt({
+  item,
+  lang,
+}: {
+  item: Earlier
+  lang: Language
+}) {
+  return (
+    <details className="comparison">
+      <summary>
+        {item.title}
+        <small>
+          {
+            {
+              en: "Archived excerpt",
+              fr: "Extrait archivé",
+              es: "Fragmento archivado",
+            }[lang]
+          }
+        </small>
+      </summary>
+      <blockquote lang="en">{item.text}</blockquote>
+    </details>
+  )
 }
+
 export function Companion({
   room,
   lang,
   tab,
+  links,
+  demo,
 }: {
+  demo?: string
   room: Room
   lang: Language
   tab: number
+  links?: { id: string; date: number; title: string }[]
 }) {
-  const [title, ask, results, empty] = labels[lang]
-  const [query, setQuery] = useState("")
-  const lines = [
-    ...new Map(
-      [...(room.teachings ?? []), ...(room.guide ?? [])].map((c) => [
-        c.sequence,
-        c,
-      ])
-    ).values(),
-  ]
-  const found = matches(query, lines, lang).slice(0, 3)
+  if (!room.partner) return null
+  const lines = [...(room.teachings ?? []), ...(room.guide ?? [])]
   return (
-    <div>
-      <div hidden={tab !== 3}>
-        {tab === 3 && <h3>{title}</h3>}
-        <label>
-          {ask}
-          <input
-            type="search"
-            maxLength={160}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </label>
-      </div>
-      {room.partner && (
-        <Partner
-          key={room.partner.code}
-          partner={room.partner}
-          roomLinks={!!room.guideId}
-          lang={lang}
-          tab={tab}
-          title={room.title}
-        />
-      )}
-      {tab === 3 && query.trim() && (
-        <div aria-live="polite">
-          <p className="muted">{found.length ? results : empty}</p>
-          {found.map((f) => (
-            <p key={f.sequence}>
-              <strong>
-                #{f.sequence} · {f.words.join(", ")}
-              </strong>
-              <br />
-              {f.text}
-            </p>
-          ))}
-        </div>
-      )}
-    </div>
+    <Partner
+      key={room.partner.code}
+      partner={room.partner}
+      demo={demo}
+      roomLinks={links}
+      lang={lang}
+      tab={tab}
+      title={room.title}
+      topic={studyThemes(lines, lang)[0]}
+    />
   )
 }
 
 function Partner({
+  demo,
+  topic,
   roomLinks,
   partner,
   lang,
   tab,
   title,
 }: {
-  roomLinks: boolean
+  demo?: string
+  topic?: string
+  roomLinks?: { id: string; date: number; title: string }[]
   partner: NonNullable<Room["partner"]>
   lang: Language
   tab: number
@@ -103,21 +83,55 @@ function Partner({
   const ask = useAction(api.study.ask)
   const [draft, setDraft] = useState("")
   const [thread, setThread] = useState<
-    { question: string; answer?: string; error?: boolean }[]
+    {
+      question: string
+      answer?: string
+      error?: boolean
+      links?: { number: number; title: string; id: string; sequence?: number }[]
+    }[]
   >([])
   const log = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const last = thread.at(-1)
   const busy = last && !last.answer && !last.error
   const question = draft.trim()
-  const waiting = partner.status === "pending"
+  const waiting = !roomLinks && partner.status === "pending"
+  const starters = {
+    en: [
+      topic
+        ? `What does this sermon teach about ${topic}?`
+        : "What is the main point and what supports it?",
+      demo
+        ? "Compare faith in this sermon and another study in the collection."
+        : "How does this teaching compare with earlier sermons?",
+      "Which Bible passage supports the message, and how?",
+    ],
+    fr: [
+      topic
+        ? `Que dit le message sur ce thème « ${topic} » ?`
+        : "Quelle est l’idée centrale et sur quoi repose-t-elle ?",
+      demo
+        ? "Compare la foi dans ce sermon et un autre de la collection."
+        : "Comment ce message se compare-t-il aux précédents ?",
+      "Quel passage biblique appuie le message et comment ?",
+    ],
+    es: [
+      topic
+        ? `¿Qué enseña el sermón sobre «${topic}»?`
+        : "¿Cuál es la idea central y qué la respalda?",
+      demo
+        ? "Compara la fe en este sermón y otro de la colección."
+        : "¿Cómo se compara esta enseñanza con sermones anteriores?",
+      "¿Qué pasaje bíblico apoya el mensaje y cómo?",
+    ],
+  }[lang]
   const [prompt, thinking] = {
     en: ["Ask about this sermon…", "Thinking…"],
     fr: ["Posez une question sur ce message…", "Réflexion…"],
     es: ["Pregunta sobre este sermón…", "Pensando…"],
   }[lang]
   useEffect(() => {
-    if (tab === 1 && log.current)
+    if (tab === 1 && thread.length && log.current)
       log.current.scrollTop = log.current.scrollHeight
   }, [thread, tab])
   async function submit() {
@@ -132,6 +146,7 @@ function Partner({
     try {
       answer = await ask({
         code: partner.code,
+        linked: true,
         lang,
         question,
         previous,
@@ -141,7 +156,11 @@ function Partner({
     }
     setThread([
       ...thread,
-      answer ? { question, answer } : { question, error: true },
+      answer
+        ? typeof answer === "string"
+          ? { question, answer }
+          : { question, answer: answer.text, links: answer.links }
+        : { question, error: true },
     ])
   }
   const [send, notice, offline, related, pending, unavailable, empty, current] =
@@ -149,7 +168,7 @@ function Partner({
       en: [
         "Ask AI",
         "Questions search Supermemory when configured. Sends your question, previous exchange and sources to Cloudflare Workers AI. AI answers can contain mistakes.",
-        "AI unavailable or limit reached. Try Search.",
+        "AI unavailable or limit reached. Open Connections to compare sermons.",
         "Earlier sermons · Supermemory",
         "Finding connections…",
         "Archive unavailable. Local study still works.",
@@ -159,7 +178,7 @@ function Partner({
       fr: [
         "Demander à l’IA",
         "Recherche automatique dans Supermemory si disponible. Question, échange précédent et sources envoyés à Cloudflare Workers AI. Vérifiez les sources.",
-        "IA indisponible ou limite atteinte. Consultez les extraits.",
+        "IA indisponible ou limite atteinte. Consultez les liens.",
         "Messages précédents · Supermemory",
         "Recherche en cours…",
         "Archive indisponible. Étude locale disponible.",
@@ -169,7 +188,7 @@ function Partner({
       es: [
         "Preguntar a la IA",
         "Búsqueda automática en Supermemory si está disponible. Se envían tu pregunta, el intercambio anterior y las fuentes a Cloudflare Workers AI. Verifica las fuentes.",
-        "IA no disponible o límite alcanzado. Consulta los fragmentos.",
+        "IA no disponible o límite alcanzado. Consulta las conexiones.",
         "Sermones anteriores · Supermemory",
         "Buscando conexiones…",
         "Archivo no disponible. Estudio local disponible.",
@@ -185,7 +204,24 @@ function Partner({
             {!thread.length && (
               <div className="chat-intro">
                 <strong>{title}</strong>
-                <p>{waiting ? pending : prompt}</p>
+                {waiting ? (
+                  <p className="connecting">{pending}</p>
+                ) : (
+                  <div className="ask-options">
+                    {starters.map((q) => (
+                      <button
+                        key={q}
+                        type="button"
+                        onClick={() => {
+                          setDraft(q.slice(0, 160))
+                          input.current?.focus()
+                        }}
+                      >
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
             {thread.map((turn, i) => (
@@ -193,21 +229,58 @@ function Partner({
                 <div className="chat-question">{turn.question}</div>
                 <div className="chat-answer">
                   <strong>{send}</strong>
-                  <div>{turn.error ? offline : turn.answer || thinking}</div>
+                  <div
+                    className={
+                      !turn.error && !turn.answer ? "connecting" : undefined
+                    }
+                  >
+                    {turn.error ? offline : turn.answer || thinking}
+                  </div>
+                  {turn.links?.map((link) => (
+                    <p key={link.number}>
+                      <Link
+                        className="text-link"
+                        href={passageUrl(link.id, lang, link.sequence)}
+                      >
+                        [{link.number}] {link.title}{" "}
+                        {link.sequence && "#" + link.sequence} ↗
+                      </Link>
+                    </p>
+                  ))}
                   {turn.answer?.includes("[1]") ||
                   turn.answer?.match(/\[[2-4]\]/) ? (
                     <small>
-                      {turn.answer.includes("[1]") &&
+                      {!turn.links?.length &&
+                        turn.answer.includes("[1]") &&
                         "[1] " + current + " · " + title}
-                      {partner.related.map(
-                        (item, index) =>
-                          turn.answer?.includes("[" + (index + 2) + "]") && (
-                            <span key={item.date}>
-                              {" "}
-                              · [{index + 2}] {item.title}
-                            </span>
-                          )
-                      )}
+                      {partner.related.map((item, index) => {
+                        if (
+                          turn.links?.some(
+                            (link) => link.number === index + 2
+                          ) ||
+                          !turn.answer?.includes("[" + (index + 2) + "]")
+                        )
+                          return null
+                        const guide = roomLinks?.find(
+                          (link) =>
+                            link.date === item.date && link.title === item.title
+                        )
+                        return (
+                          <span key={item.date}>
+                            {" "}
+                            · [{index + 2}]{" "}
+                            {guide ? (
+                              <Link href={passageUrl(guide.id, lang)}>
+                                {item.title} ↗
+                              </Link>
+                            ) : (
+                              <span>
+                                {item.title} — <q lang="en">{item.text}</q>
+                              </span>
+                            )}
+                          </span>
+                        )
+                      })}
                     </small>
                   ) : null}
                 </div>
@@ -250,7 +323,7 @@ function Partner({
           !partner.related.length && <p>{empty}</p>
         )}
         {partner.related.map((item) => (
-          <p key={item.date}>{item.title}</p>
+          <ArchiveExcerpt key={item.date} item={item} lang={lang} />
         ))}
       </div>
     </>

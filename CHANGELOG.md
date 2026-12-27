@@ -1,6 +1,34 @@
 # SermonBridge changelog
 
+## 2026-12-27
+
+- Show loading placeholders for Recent and the study guide, with multilingual progress indicators for search, pagination, transcripts and Scripture.
+
+- Merge samples and recorded sermons into a chronological Recent library with Hide demo and Reveal demo in English, French and Spanish. Let visible samples appear in related comparisons. Add an editable preaching script and a large-print PDF.
+
+- Use the sample Sunday dates for older faith guides in Recent, direct links and search while the collection refreshes.
+
+- Present Obed’s simulated five-Sunday faith series with contemporary illustrations, recent sample dates and source credits collected in the README. Preserve existing guide links and refresh search and Supermemory indexing.
+
+- Add five shared multilingual faith studies to Recent with original sermon links, searchable passages, comparisons and isolated Supermemory indexing. Only the sermon cards display the Demo label. Readers can hide or restore the collection on this browser.
+- Remove Find in this guide and the outdated transcript warning. Related sermons now shows linked titles only.
+
+- Match published guides in both directions. Show dates and shared topics or passages in Related sermons and keep comparison excerpts inside Connections.
+
+- Retain full published transcripts and available translations for new services. Add multilingual library search, linked passages, a topic map and context from earlier sermons in Ask AI.
+- Start a durable Convex Workflow for study writing, checkpoint long transcripts, retry missing languages and send multilingual sections to Supermemory when configured.
+
+- Link related public guides and expand archive-only excerpts. Replace the Search tab with Find in this guide and label the Scripture panel Reference Scripture.
+
+- Buffer brief speech upload stalls before reconnecting and request earlier finals during long phrases.
+- Show service checks and queue counts on a grey panel. Let hosts hold a numbered caption while publishing continues.
+
 ## 2026-12-26
+
+- Move Start to the top of the host card, show connection progress and gate startup on room and provider configuration. Use Cloudflare for automatic translation and remove host Scripture settings.
+- Open the listener, demo and public guide in French. Add headphone guidance, sermon excerpts, practical study previews, editable AI questions, relevant source selection and paired excerpts in Connections.
+
+- Document the reported live audio feedback loop and how to stop it.
 
 - Use the hero waveform tile as the header logo and favicon. Play bundled multilingual MP3 narration for both sample sermons with browser speech as fallback.
 

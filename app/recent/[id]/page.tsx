@@ -1,5 +1,7 @@
 "use client"
+import { StudyLoading } from "@/components/study-loading"
 import { use, useState } from "react"
+import { useDemoVisibility } from "@/hooks/use-demo-visibility"
 import { useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
 import { GuideView } from "@/components/study"
@@ -8,26 +10,33 @@ import { languages, type Language } from "@/lib/service"
 
 export default function PublicGuide({
   params,
+  searchParams,
 }: {
+  searchParams: Promise<{ line?: string; lang?: string }>
   params: Promise<{ id: string }>
 }) {
   const { id } = use(params)
-  const guide = useQuery(api.study.detail, { id })
-  const [lang, setLang] = useState<Language>("en")
-  if (guide === undefined)
-    return (
-      <p className="center" role="status">
-        Opening guide…
-      </p>
-    )
+  const options = use(searchParams)
+  const { hidden } = useDemoVisibility()
+  const guide = useQuery(api.study.detail, { id, includeDemos: !hidden })
+  const [lang, setLang] = useState<Language>(
+    options.lang === "es" || options.lang === "en" ? options.lang : "fr"
+  )
+  if (guide === undefined) return <StudyLoading lang={lang} view="guide" />
   if (!guide) return <Notice>Guide unavailable.</Notice>
   return (
     <section className="reader public-reader" lang={lang}>
       <div className="title">
         <p className="eyebrow">
-          {new Date(guide.serviceDate).toLocaleDateString(lang, {
-            dateStyle: "long",
-          })}
+          {guide.demo
+            ? "Obed · " +
+              new Date(guide.serviceDate).toLocaleDateString(lang, {
+                dateStyle: "long",
+                timeZone: "UTC",
+              })
+            : new Date(guide.serviceDate).toLocaleDateString(lang, {
+                dateStyle: "long",
+              })}
         </p>
         <h1>{guide.title}</h1>
       </div>
@@ -43,7 +52,8 @@ export default function PublicGuide({
         ))}
       </div>
       <GuideView
-        key={id}
+        key={id + ":" + options.line}
+        initialLine={Number(options.line) || undefined}
         published={guide}
         room={guide}
         lang={lang}

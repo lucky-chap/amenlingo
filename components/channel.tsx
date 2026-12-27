@@ -184,8 +184,16 @@ export function Channel({
   const preparing = clips?.some(
     (c) => c.status === "queued" || c.status === "generating"
   )
-  const status =
-    mode === "buffering" && ended
+  const loading =
+    !connected ||
+    (mode === "buffering" && !ended && (!relay || failed !== relay))
+  const status = !connected
+    ? {
+        en: "Reconnecting to the room…",
+        fr: "Reconnexion au service…",
+        es: "Reconectando al servicio…",
+      }[lang]
+    : mode === "buffering" && ended
       ? labels.ended
       : mode === "buffering" && relay
         ? failed === relay
@@ -242,12 +250,12 @@ export function Channel({
         )}
       </div>
       {!speech.listening && (
-        <p className="muted" role="status">
-          {connected && status}
+        <p className={loading ? "muted connecting" : "muted"} role="status">
+          {status}
           {connected && mode !== "off" && delay > 0 && ` · ~${delay} s`}
-          {lang !== "en" && (
+          {connected && lang !== "en" && (
             <>
-              {connected && " · "}
+              {" · "}
               {interpreting
                 ? "Interprète en direct"
                 : !latest && !ended
@@ -256,6 +264,17 @@ export function Channel({
             </>
           )}
         </p>
+      )}
+      {playing && !ended && (
+        <small className="muted">
+          {
+            {
+              en: "Near the microphone? Use headphones to avoid feedback.",
+              fr: "Près du micro ? Utilisez des écouteurs pour éviter le larsen.",
+              es: "¿Cerca del micrófono? Usa auriculares para evitar el acople.",
+            }[lang]
+          }
+        </small>
       )}
       {relay && failed === relay && (
         <p role="alert">

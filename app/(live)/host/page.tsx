@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation"
 import { ArrowRight, Radio } from "lucide-react"
 import { useConvexConnectionState, useMutation, useQuery } from "convex/react"
 import { api } from "@/convex/_generated/api"
-import type { TranslationEngine } from "@/lib/translation"
-import { HostSettings, TranslationSettings } from "@/components/host-settings"
+
+import { HostSettings } from "@/components/host-settings"
 import { serviceError } from "@/lib/service"
 
 export default function CreateService() {
@@ -14,7 +14,7 @@ export default function CreateService() {
   const settings = useQuery(api.rooms.settings)
   const create = useMutation(api.rooms.create)
   const { isWebSocketConnected } = useConvexConnectionState()
-  const [engine, setEngine] = useState<TranslationEngine>("auto")
+
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   return (
@@ -39,7 +39,7 @@ export default function CreateService() {
               ...(glossary && { glossary }),
             })
             sessionStorage.setItem("host-" + code, hostKey)
-            sessionStorage.setItem("translation-" + code, engine)
+
             router.replace("/host/" + code)
           } catch (err) {
             setError(
@@ -62,12 +62,9 @@ export default function CreateService() {
             defaultValue="Sunday service"
           />
         </label>
-        <TranslationSettings
-          engine={engine}
-          change={setEngine}
-          configured={!!settings?.translation}
-          disabled={busy}
-        />
+        <p className="muted">
+          Cloudflare AI translates English into French and Spanish.
+        </p>
         <details>
           <summary>Translation glossary</summary>
           <label>
@@ -87,11 +84,12 @@ export default function CreateService() {
         <div className="publication">
           <strong>Every service has a public study guide</strong>
           <p>
-            Anyone can read the title, selected sermon material and Scripture
-            references after the service, even after the room expires. Guides
-            stay in the library. When configured, Cloudflare writes the study
-            and Supermemory indexes excerpts for future searches. Get permission
-            from speakers before starting.
+            Anyone can read the title, full published transcript, available
+            translations and Scripture references after the service, even after
+            the room expires. Guides stay in the library. When configured,
+            Cloudflare writes the study and Supermemory indexes multilingual
+            passages for future searches. Get permission from speakers before
+            starting.
           </p>
         </div>
         <button

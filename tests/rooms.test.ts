@@ -1,9 +1,10 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { convexTest } from "convex-test"
+import workflow from "@convex-dev/workflow/test"
 import rateLimiter from "@convex-dev/rate-limiter/test"
 import schema from "../convex/schema"
-import { api } from "../convex/_generated/api"
+import { api, internal } from "../convex/_generated/api"
 
 const modules = import.meta.glob("../convex/**/*.ts")
 const { create, watch, publish, end } = api.rooms
@@ -11,6 +12,7 @@ const { create, watch, publish, end } = api.rooms
 function setup() {
   const t = convexTest(schema, modules)
   rateLimiter.register(t)
+  workflow.register(t)
   return t
 }
 
@@ -450,6 +452,11 @@ test("partner archive is automatic even for legacy false flags and handles throt
       const room = await t.query(watch, { code: host.code })
       expect(room?.partner?.status).toBe("unavailable")
       expect(room?.guide).toHaveLength(1)
+      // Workflow dispatch is independent of the archive action.
+      for (let tick = 0; tick < 30 && request.mock.calls.length < 4; tick++) {
+        await vi.advanceTimersByTimeAsync(200)
+        await t.finishInProgressScheduledFunctions()
+      }
       expect(request).toHaveBeenCalledTimes(4)
       expect(
         await t.action(api.study.ask, {
@@ -593,7 +600,7 @@ test("guides survive automatic expiry and link earlier shared references without
   ])
   expect(await t.query(api.study.detail, { id: "bad" })).toBeNull()
 })
-test("study writing uses the service sample, retains all sections and survives provider errors", async () => {
+test("background study writing reads the transcript, retains all sections and survives provider errors", async () => {
   vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "test-account")
   vi.stubEnv("CLOUDFLARE_API_TOKEN", "test")
   const parts = [
@@ -675,12 +682,515 @@ test("connections compare the earlier study and practice without copying caption
   const guide = await t.query(api.study.detail, { id })
   expect(guide?.links[0]).toMatchObject({
     title: "Older",
+    date: 1,
     shared: ["John 3:16"],
-    theme: "trust",
+    theme: "faith",
     preview: {
       en: { teaching: "Teaching", practice: "Action" },
       fr: { teaching: "Idée", practice: "Application" },
     },
   })
   expect(guide?.links[0].preview.es.teaching).toBeUndefined()
+})
+
+test("questions prioritize a matching translated excerpt beyond the first five highlights", async () => {
+  const t = setup()
+  const code = await t.run((ctx) =>
+    ctx.db.insert("guides", {
+      title: "Test",
+      date: 1,
+      earlierReferences: [],
+      guide: [
+        ...Array.from({ length: 6 }, (_, i) => ({
+          sequence: i + 1,
+          en: "Common subject " + i,
+        })),
+        { sequence: 7, en: "A quiet moment", fr: "Une prière en silence" },
+      ],
+    })
+  )
+  const result = await t.mutation(internal.study.reserve, {
+    code,
+    lang: "fr",
+    question: "Comment prier ?",
+  })
+  expect(result?.current.split("\n")[0]).toBe("Une prière en silence")
+})
+
+test("an existing guide gains links as related sermons are published", async () => {
+  const t = setup()
+  const add = (date: number, en: string) =>
+    t.run((ctx) =>
+      ctx.db.insert("guides", {
+        title: "Service",
+        date,
+        guide: [{ sequence: 1, en }],
+        earlierReferences: [],
+      })
+    )
+  const first = await add(1, "Faith")
+  const links = async (id: string) =>
+    (await t.query(api.study.detail, { id }))?.links
+  expect(await links(first)).toEqual([])
+  await add(2, "Garden")
+  const newer = await add(3, "Trust")
+  expect(await links(first)).toMatchObject([
+    {
+      id: newer,
+      theme: "faith",
+      preview: { en: { pair: { then: "Trust", now: "Faith" } } },
+    },
+  ])
+  expect(await links(newer)).toMatchObject([{ id: first, theme: "faith" }])
+  const sameDate = await add(1, "Believe")
+  expect((await links(first))?.map((link) => link.id)).toEqual([
+    newer,
+    sameDate,
+  ])
+})
+
+test("connections show the matching excerpts in French and fall back together to English", async () => {
+  const t = setup()
+  const id = await t.run(async (ctx) => {
+    const add = (date: number, en: string, fr: string) =>
+      ctx.db.insert("guides", {
+        title: "Guide",
+        date,
+        guide: [{ sequence: 1, en, fr }],
+        earlierReferences: [],
+      })
+    await add(1, "Faith", "La foi")
+    return add(2, "Trust", "La confiance")
+  })
+  const link = (await t.query(api.study.detail, { id }))?.links[0]
+  expect(link?.preview.fr.pair).toEqual({
+    then: "La foi",
+    now: "La confiance",
+    language: "fr",
+  })
+  expect(link?.preview.es.pair).toEqual({
+    then: "Faith",
+    now: "Trust",
+    language: "en",
+  })
+})
+
+test("private live captions become searchable passages beyond the sample after expiry", async () => {
+  const t = setup()
+  const host = await t.mutation(create, { title: "A" })
+  const search = (words: string) =>
+    t.query(api.study.discover, {
+      words,
+      paginationOpts: { numItems: 8, cursor: null },
+    })
+  for (let i = 1; i <= 155; i++) {
+    await t.mutation(publish, {
+      ...host,
+      turnId: "turn-" + i,
+      ...(i === 32
+        ? {
+            en: "Faith keeps us steady",
+            fr: "La foi nous soutient",
+            es: "La fe nos sostiene",
+          }
+        : { en: "Line " + i }),
+    })
+    vi.advanceTimersByTime(1000)
+  }
+  expect((await search("faith")).page).toEqual([])
+  await t.mutation(end, host)
+  const guideId = (await t.query(watch, { code: host.code }))!.guideId!
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  const detail = await t.query(api.study.detail, { id: guideId })
+  expect(detail?.lineCount).toBe(155)
+  expect(detail?.guide.some((c) => c.sequence === 32)).toBe(false)
+  expect(detail?.topics).toContain("faith")
+  for (const words of ["faith", "foi", "fe", "sostiene", "soutient"]) {
+    const { page } = await search(words)
+    expect(page).toMatchObject([{ guideId, sequence: 32 }])
+    expect(page[0]).not.toHaveProperty("roomId")
+  }
+  const context = await t.query(api.study.passage, { guideId, sequence: 32 })
+  expect(context[0].sequence).toBe(29)
+  expect(context[3].fr).toBe("La foi nous soutient")
+  expect(
+    (await t.query(api.study.passage, { guideId, sequence: 155 })).at(-1)
+      ?.sequence
+  ).toBe(155)
+})
+
+test("a durable guide includes unsampled evidence and indexes every language in order", async () => {
+  vi.stubEnv("SUPERMEMORY_API_KEY", "test")
+  vi.stubEnv("SERMON_NAMESPACE", "series")
+  vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "test")
+  vi.stubEnv("CLOUDFLARE_API_TOKEN", "test")
+  const documents: string[] = []
+  const prompts: string[] = []
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body))
+    if (url.endsWith("/search")) return Response.json({ results: [] })
+    if (url.endsWith("/document")) {
+      documents.push(body.content)
+      return Response.json({ id: "ok" })
+    }
+    prompts.push(body.messages[1].content)
+    return Response.json({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify([
+              "Point",
+              "Reason",
+              "Example",
+              "Practice",
+              "Question",
+            ]),
+          },
+        },
+      ],
+    })
+  })
+  try {
+    const t = setup()
+    const host = await t.mutation(create, { title: "Study" })
+    for (let i = 1; i <= 155; i++) {
+      await t.mutation(publish, {
+        ...host,
+        en: "phrase-" + i + " " + "a".repeat(380),
+        fr: "français-" + i,
+        es: "español-" + i,
+      })
+      vi.advanceTimersByTime(1000)
+    }
+    await t.mutation(end, host)
+    const id = (await t.query(watch, { code: host.code }))!.guideId!
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    const guide = await t.query(api.study.detail, { id })
+    expect(guide?.writing).toBe("ready")
+    expect(prompts.length).toBeGreaterThan(3)
+    expect(prompts[0]).toContain("phrase-18 ")
+    expect(prompts.at(-1)).toContain("phrase-155 ")
+    expect(guide).not.toHaveProperty("draft")
+    expect(documents.length).toBeGreaterThan(1)
+    expect(documents.join(" ")).toContain("français-18")
+    expect(documents.at(-1)).toContain("español-155")
+    expect(documents.join(" ").match(/#\d+ EN:/g)).toHaveLength(155)
+  } finally {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  }
+})
+
+test("a comparison cites the exact passages of two different services with surrounding context", async () => {
+  const t = setup()
+  const ids = []
+  for (const title of ["First service", "Second service"]) {
+    const host = await t.mutation(create, { title })
+    for (const en of [
+      "Introduction " + title,
+      "Faith and patience",
+      "Closing " + title,
+    ])
+      await t.mutation(publish, { ...host, en })
+    await t.mutation(end, host)
+    ids.push((await t.query(watch, { code: host.code }))!.guideId!)
+    await vi.advanceTimersByTimeAsync(100)
+    await t.finishInProgressScheduledFunctions()
+  }
+  const link = (await t.query(api.study.detail, { id: ids[1] }))?.links[0]
+  expect(link?.preview.en.thenSequence).toBe(2)
+  vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "test")
+  vi.stubEnv("CLOUDFLARE_API_TOKEN", "test")
+  const request = vi.fn(async (url: string, init: RequestInit) => {
+    expect(url).toContain("cloudflare")
+    expect(init.method).toBe("POST")
+    return Response.json({
+      choices: [{ message: { content: "Comparison [1] [2]" } }],
+    })
+  })
+  vi.stubGlobal("fetch", request)
+  try {
+    const result = await t.action(api.study.ask, {
+      code: ids[1],
+      lang: "en",
+      linked: true,
+      question: "Compare this teaching with earlier sermons",
+    })
+    expect(result).toMatchObject({
+      links: [
+        { id: ids[1], sequence: 2 },
+        { id: ids[0], sequence: 2 },
+      ],
+    })
+    const evidence = String(request.mock.calls[0][1].body)
+    expect(evidence).toContain("Introduction First service")
+    expect(evidence).toContain("Closing Second service")
+  } finally {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  }
+})
+
+test("older public guides are indexed once without inventing missing captions", async () => {
+  const t = setup()
+  const guideId = await t.run((ctx) =>
+    ctx.db.insert("guides", {
+      title: "Old",
+      date: 1,
+      guide: [{ sequence: 20, en: "Courage" }],
+      earlierReferences: [],
+    })
+  )
+  await t.mutation(internal.study.indexLegacy, {})
+  await t.mutation(internal.study.indexLegacy, {})
+  const result = await t.query(api.study.discover, {
+    words: "courage",
+    paginationOpts: { cursor: null, numItems: 5 },
+  })
+  expect(result.page).toMatchObject([{ guideId, sequence: 20 }])
+  expect(
+    (await t.query(api.study.detail, { id: guideId }))?.lineCount
+  ).toBeUndefined()
+})
+
+test("faith demos are shared, searchable and separate from recorded services", async () => {
+  const t = setup()
+  const paginationOpts = { numItems: 30, cursor: null }
+  const host = await t.mutation(create, { title: "Real service" })
+  await t.mutation(publish, { ...host, en: "Faith" })
+  await t.mutation(end, host)
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  await t.mutation(api.study.seedFaith, {})
+  await t.mutation(api.study.seedFaith, {})
+  const { page } = await t.query(api.study.library, {
+    demo: true,
+    paginationOpts,
+  })
+  expect(page).toHaveLength(5)
+  const services = await t.query(api.study.library, { paginationOpts })
+  expect(services.page.map((g) => g.title)).toEqual(["Real service"])
+  expect(
+    (await t.query(api.study.detail, { id: services.page[0].id }))?.links
+  ).toEqual([])
+  for (const { id } of page) {
+    const g = await t.query(api.study.detail, { id })
+    expect(g?.demo).toBeTruthy()
+    expect(g?.topics).toContain("faith")
+    expect(g?.links).toHaveLength(4)
+    expect(g?.study?.fr).toHaveLength(5)
+    expect(g?.study?.es).toHaveLength(5)
+    expect(
+      await t.query(api.study.passage, { guideId: id, sequence: 1 })
+    ).toHaveLength(3)
+  }
+  for (const words of ["faith", "foi", "fe"]) {
+    const hits = await t.query(api.study.discover, {
+      words,
+      collection: "demo",
+      paginationOpts,
+    })
+    expect(new Set(hits.page.map((h) => h.guideId)).size).toBe(5)
+  }
+  const hits = await t.query(api.study.discover, {
+    words: "faith",
+    collection: "services",
+    paginationOpts,
+  })
+  expect(hits.page.map((h) => h.title)).toEqual(["Real service"])
+  const evidence = await t.mutation(internal.study.reserve, {
+    code: page[4].id,
+    lang: "en",
+    question: "Compare faith",
+  })
+  expect(evidence?.parallels.length).toBeGreaterThan(0)
+  expect(
+    evidence?.parallels.every((p) => page.some((g) => g.id === p.id))
+  ).toBe(true)
+})
+
+test("demo archival sends five multilingual studies to an isolated namespace only once", async () => {
+  const t = setup()
+  await t.mutation(api.study.seedFaith, {})
+  vi.stubEnv("SUPERMEMORY_API_KEY", "test")
+  vi.stubEnv("SERMON_NAMESPACE", "live-services")
+  const documents = new Set<string>()
+  const request = vi.fn(async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body))
+    if (url.endsWith("/search")) return Response.json({ results: [] })
+    documents.add(body.id)
+    return Response.json({ id: body.id, status: "queued" })
+  })
+  vi.stubGlobal("fetch", request)
+  try {
+    await t.mutation(api.study.seedFaith, {})
+    await t.mutation(api.study.seedFaith, {})
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    await t.mutation(internal.study.retryFaithArchive, {})
+    await t.finishAllScheduledFunctions(vi.runAllTimers)
+    expect(documents.size).toBe(5)
+    expect(request).toHaveBeenCalledTimes(10)
+    for (const [url, init] of request.mock.calls) {
+      expect(url).toContain("/ns/sermonbridge-faith-demo-v2/")
+      if (url.endsWith("/document"))
+        expect(JSON.parse(String(init.body)).content).toMatch(
+          /EN: .*\nFR: .*\nES: /
+        )
+    }
+  } finally {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  }
+})
+
+test("the faith series refreshes existing samples and their search rows without breaking bookmarks", async () => {
+  const t = setup()
+  const id = await t.run(async (ctx) => {
+    const guideId = await ctx.db.insert("guides", {
+      demo: true,
+      title: "Old",
+      date: Date.UTC(1899, 0, 1),
+      guide: [],
+      earlierReferences: [],
+      studyNamespace: "sermonbridge-faith-demo-v1",
+      archiveStatus: "accepted",
+      related: [{ title: "Old", date: 1, text: "old" }],
+    })
+    await ctx.db.insert("transcript", {
+      guideId,
+      demo: true,
+      sequence: 1,
+      en: "outdated",
+      published: true,
+      search: "outdated",
+    })
+    return guideId
+  })
+  // A direct bookmark can open before the Recent page runs the seed mutation.
+  const expectedDate = Date.UTC(2026, 11, 20, 10)
+  const paginationOpts = { numItems: 20, cursor: null }
+  expect((await t.query(api.study.detail, { id }))?.serviceDate).toBe(
+    expectedDate
+  )
+  expect(
+    (await t.query(api.study.library, { demo: true, paginationOpts })).page[0]
+      .date
+  ).toBe(expectedDate)
+  expect(
+    (
+      await t.query(api.study.discover, {
+        guideId: id,
+        words: "outdated",
+        paginationOpts,
+      })
+    ).page[0].date
+  ).toBe(expectedDate)
+  await t.mutation(api.study.seedFaith, {})
+  await t.mutation(api.study.seedFaith, {})
+  const g = await t.query(api.study.detail, { id })
+  expect(g).toMatchObject({
+    title: "Beyond the Voice Note",
+    demo: "how-faith-comes",
+    serviceDate: Date.UTC(2026, 11, 20, 10),
+    partner: { related: [] },
+  })
+  expect(await t.run(async (ctx) => (await ctx.db.get(id))?.date)).toBe(
+    expectedDate
+  )
+  expect(
+    (await t.query(api.study.library, { demo: true, paginationOpts })).page
+  ).toHaveLength(5)
+  expect(
+    (
+      await t.query(api.study.discover, {
+        guideId: id,
+        words: "outdated",
+        paginationOpts,
+      })
+    ).page
+  ).toEqual([])
+  expect(
+    (
+      await t.query(api.study.discover, {
+        guideId: id,
+        words: "voice",
+        paginationOpts,
+      })
+    ).page
+  ).toHaveLength(1)
+})
+
+test("Recent interleaves samples and services across pages and honors the demo toggle", async () => {
+  const t = setup()
+  await t.mutation(api.study.seedFaith, {})
+  const id = await t.run((ctx) =>
+    ctx.db.insert("guides", {
+      title: "Sunday evening",
+      date: Date.UTC(2026, 11, 15),
+      guide: [{ sequence: 1, en: "Faith carries a friend" }],
+      earlierReferences: ["Matthew 14:31"],
+    })
+  )
+  const first = await t.query(api.study.library, {
+    demo: "all",
+    paginationOpts: { numItems: 2, cursor: null },
+  })
+  expect(first.page.map((g) => g.title)).toEqual([
+    "Beyond the Voice Note",
+    "Sunday evening",
+  ])
+  const rest = await t.query(api.study.library, {
+    demo: "all",
+    paginationOpts: { numItems: 10, cursor: first.continueCursor },
+  })
+  expect(rest.page).toHaveLength(4)
+  expect(rest.page.every((g) => g.demo && g.date < first.page[1].date)).toBe(
+    true
+  )
+  const services = await t.query(api.study.library, {
+    demo: false,
+    paginationOpts: { numItems: 10, cursor: null },
+  })
+  expect(services.page.map((g) => g.id)).toEqual([id])
+  expect(
+    (await t.query(api.study.detail, { id, includeDemos: true }))?.links
+  ).toHaveLength(5)
+  expect(
+    (await t.query(api.study.detail, { id, includeDemos: false }))?.links
+  ).toEqual([])
+})
+
+test("the preaching script links Scripture and all five samples after a simulated service", async () => {
+  const { default: script } =
+    await import("../sermons/whos-carrying-your-corner.md?raw")
+  const t = setup()
+  vi.setSystemTime(Date.UTC(2026, 11, 27, 10))
+  await t.mutation(api.study.seedFaith, {})
+  const host = await t.mutation(create, {
+    title: "Who’s Carrying Your Corner?",
+  })
+  for (const line of script.slice(script.indexOf("Good morning")).split("\n")) {
+    if (!line || line.startsWith("#") || /^\*[^*]/.test(line)) continue
+    await t.mutation(publish, { ...host, en: line.replaceAll("**", "") })
+    vi.advanceTimersByTime(1000)
+  }
+  await t.mutation(end, host)
+  await t.finishAllScheduledFunctions(vi.runAllTimers)
+  const { page } = await t.query(api.study.library, {
+    demo: "all",
+    paginationOpts: { numItems: 12, cursor: null },
+  })
+  expect(page[0].title).toBe("Who’s Carrying Your Corner?")
+  const guide = await t.query(api.study.detail, {
+    id: page[0].id,
+    includeDemos: true,
+  })
+  expect(guide?.earlierReferences).toEqual(
+    expect.arrayContaining([
+      "Mark 2:1–12",
+      "Mark 2:5",
+      "Matthew 14:31",
+      "Hebrews 11:8",
+    ])
+  )
+  expect(guide?.links).toHaveLength(5)
 })
