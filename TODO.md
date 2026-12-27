@@ -19,6 +19,7 @@
 ### Recorded demo
 
 - [ ] Record a 60–90 second walkthrough of a real session. Briefly introduce the language barrier, start a sermon, then show live transcription, translation and Scripture detection on a listener’s phone.
+- [ ] Replace `YOUR_VIDEO_ID` in the README with the YouTube walkthrough ID and verify playback while signed out.
 - [ ] Replace the current `/demo` experience with a prominent video player, a custom thumbnail and a “Try it yourself” button below the video.
 - [ ] Verify playback and the button on the deployed site while signed out on mobile and desktop.
 

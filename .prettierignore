@@ -1,7 +1,7 @@
 dist/
 node_modules/
 .next/
-.next-local/
+.next-*/
 .convex/
 convex/_generated/
 .turbo/

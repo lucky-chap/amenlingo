@@ -13,7 +13,7 @@
 
 # next.js
 /.next/
-/.next-local/
+/.next-*/
 /out/
 
 # production
@@ -31,6 +31,7 @@ pnpm-debug.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
 
 # vercel
 .vercel
@@ -39,5 +40,5 @@ pnpm-debug.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# Isolated local Convex deployment
+# Convex CLI state
 /.convex/

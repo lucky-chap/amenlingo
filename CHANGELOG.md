@@ -2,6 +2,10 @@
 
 ## 2026-12-27
 
+- Remove the standalone Convex launcher and custom Next.js output directory. Document local frontend settings and cloud provider configuration separately.
+
+- Shorten the README and move the service guide and verification history into `docs/`.
+
 - Show loading placeholders for Recent and the study guide, with multilingual progress indicators for search, pagination, transcripts and Scripture.
 
 - Merge samples and recorded sermons into a chronological Recent library with Hide demo and Reveal demo in English, French and Spanish. Let visible samples appear in related comparisons. Add an editable preaching script and a large-print PDF.
@@ -116,7 +120,7 @@
 - Shortened the maximum silence to 640 ms and requested earlier finals for long speech. Browser translation can overlap the previous caption’s acknowledgment. The reader shows the newest translation above the caption being spoken when audio trails behind.
 - French and Spanish now start with the opening of a streamed 48 kbps MP3 through Convex. The player continues from the same point in the shared file. Buffered MP3 and experimental multipart WAV delivery remain available. In a synthetic Chromium fixture, Web Audio scheduled the opening at 143 ms versus 667 ms waiting for the file. This excludes real recognition, translation, synthesis and network time.
 - All 76 automated tests, typechecking, lint and production build passed. The no-key sample workflow passed against local Convex. A separate 128.5-second simulated browser run published 25 turns despite duplicate finals and a forced reconnect. First captions appeared in 5.03–5.07 s. First scheduled audio was 0.99 s in English and 5.15 s in French and Spanish, measured from the first test PCM frame with five-second simulated turns.
-- Physical devices, real provider latency, translation fidelity and Sentry delivery remain unverified. See [test conditions and configuration](README.md#verification). No release or deployment was made.
+- Physical devices, real provider latency, translation fidelity and Sentry delivery remain unverified. See [test conditions and configuration](docs/verification.md). No release or deployment was made.
 
 ## 2026-12-23 — V1 local prototype
 

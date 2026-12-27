@@ -13,7 +13,7 @@
 - **Auth:** none
 - **AI models:** assemblyai-stt-3-7-realtime, assemblyai-tts-1-1, granite-4.0-h-micro (optional Cloudflare Workers AI)
 - **Started:** 2026-12-23T10:40:50Z
-- **Last updated:** 2026-12-27T02:16:04Z
+- **Last updated:** 2026-12-27T02:33:03Z
 
 ## Partner evidence
 
@@ -295,3 +295,19 @@ Both visibility labels follow the language selected in Recent. Local Chromium ve
 ### 2026-12-27 - Loading indicators
 
 Added library and guide placeholders and localized progress messages for search, pagination, transcripts and Scripture. All 270 tests, lint and both TypeScript checks passed. Local Chromium at 390 px with simulated network delay verified library, search, guide and transcript loading across three languages and reduced motion. No deployment or live Scripture provider check.
+
+### 2026-12-27 - README and developer guide
+
+Opened the README with the builder’s reason for creating SermonBridge. Kept the audio architecture diagram and moved setup, operating details and test history into linked guides. Checked local links and section anchors. Documentation only.
+
+### 2026-12-27 - README links
+
+Moved the video demo and live app links directly under the title. The live app returned HTTP 200. The YouTube URL is a placeholder pending the walkthrough recording and playback check.
+
+### 2026-12-27 - Inline setup guides
+
+Moved the three quick-start instructions into expandable README sections and removed the printable sermon link. Checked the section markup and local launcher command. GitHub rendering remains unverified.
+
+### 2026-12-27 - Convex Cloud development
+
+Removed the isolated backend launcher and custom Next.js build directory. Documented the local environment file and separate cloud provider settings. Existing local data was left in place. Next.js route generation, 270 tests, both TypeScript checks and lint passed. No cloud deployment or fresh-account setup test.
