@@ -1,6 +1,6 @@
 # AmenLingo
 
-**[View Video Demo](https://www.youtube.com/watch?v=YOUR_VIDEO_ID)** · **[Live App](https://amenlingo.vercel.app/)**
+**[View Video Demo](https://youtu.be/bBvg5xV-dH4)** · **[Live App](https://amenlingo.vercel.app/)**
 
 My pastor once went to preach in a community where the people he’d come to meet didn’t understand English. We couldn’t find an interpreter. That day, he couldn’t preach to them and only the English-speaking congregants understood him.
 
@@ -10,13 +10,41 @@ I built AmenLingo so someone in that congregation could take out their phone, ch
 
 ## One sermon, three languages
 
-The pastor speaks in English. You scan a QR code, put on your headphones and choose English, French or Spanish. You can listen, read live captions or do both. No listener account is needed.
+The pastor speaks in English. Three people sit in the same pew. One hears the pastor’s voice, another listens in French and the third reads Spanish captions. Each can switch languages without interrupting the others.
 
-When the pastor says “Mark chapter two, verse five,” tap to read the passage. After church, open the study guide for discussion questions and a practice for the week. Use **Ask AI** to ask how the message connects to last Sunday’s sermon, then check the cited passages.
+**[Try the interactive demo](https://amenlingo.vercel.app/demo)** · Choose one of two sample sermons and switch languages as you listen. No account or microphone needed.
 
-**Try it.** Play the home page preview and switch languages mid-sermon. Then sign in, enable demo sermons on **Overview** and search the **Library** for _faith_. Open **Connections** to compare two Sundays side by side.
+## Features
 
-**Before hosting**, get permission. Live services automatically publish a public guide with the transcript and available translations. AI can make mistakes. Check important wording against the original.
+### Follow the service on your phone
+
+- **Join without an account.** Scan the QR code, open a shared link or enter the six-character service code.
+- **Listen or read.** Hear the pastor in English or an AI voice in French or Spanish. Follow matching captions, switch to text only, adjust the font size or choose a light or dark theme. If translated audio drops out, try your browser’s voice.
+- **Set your own pace.** Pause or tap **Back to live**. For French and Spanish, [**Hear everything**](#listening-modes) plays available audio in order, even as the service ends. **Follow live** can skip ahead and shows how many segments it skipped.
+- **Open the Bible as you listen.** When the pastor says “Mark chapter two, verse five,” tap the reference to read it. Choose a Bible version for each language, revisit earlier passages and save captions in the current tab.
+
+### Run a service from the host dashboard
+
+- **Prepare the room.** Sign in, name your church and title the service. Test the microphone locally or connect a [church mixer](docs/mixer.md). Add up to 30 glossary entries to guide French and Spanish translations of names and church terms.
+- **Go live.** Share the QR code or listener link. Speak into one microphone or type captions with optional manual translations. Monitor connection status, audio delays and approximate listener counts by language.
+- **Review a caption.** Hold a line on your screen while listeners keep receiving new ones. Supply a missing translation by hand or mark up to five key teachings for the guide.
+- **Manage your services.** Resume from another device, share your church’s read-only library and keep private notes in **My archive**. Owners can rename or delete sermons and retry incomplete studies.
+
+### Revisit the message after church
+
+When the service ends, AmenLingo publishes a searchable transcript with available translations and Scripture references. The AI study guide explains the central teaching, traces the speaker’s reasoning and examples, and offers discussion questions and a practice for the week. You can read the transcript while the guide is being written.
+
+| What you want to do | Where to start |
+| --- | --- |
+| “I remember a phrase, but which Sunday was it?” | **Search all sermons** in English, French or Spanish, or search within one transcript. Open a highlighted match, read the surrounding lines and switch languages. |
+| “Where else did we hear about faith?” | **Connections** pairs excerpts from different Sundays. Explore the topic map, shared Scripture and each sermon’s suggested practice. |
+| “How does this build on last week’s message?” | **Ask AI** draws on the current sermon and up to three earlier ones. Ask a follow-up or open a citation to check the source. |
+| “Can I take this to my small group?” | Share the guide link or **Download PDF** in your language. The PDF includes captions saved in this tab. Personal study notes stay in your browser. |
+
+**Try the library.** Sign in and search **Library** for _faith_. Five demo sermons are included by default. Open **Connections** to compare two Sundays.
+
+> [!IMPORTANT]
+> Get permission before hosting. Published guides and transcripts are public. Check AI translations and study material against the original sermon and Scripture.
 
 ## How we used the Build Break partners
 
@@ -28,7 +56,9 @@ When the pastor says “Mark chapter two, verse five,” tap to read the passage
 
 ## Quick navigation
 
-- [Join a service](#one-sermon-three-languages)
+- [Join a service](#follow-the-service-on-your-phone)
+- [Host a service](#run-a-service-from-the-host-dashboard)
+- [Explore the study guide](#revisit-the-message-after-church)
 - [Choose a listening mode](#listening-modes)
 - [Architecture](#architecture)
 - [Why LiveKit over Convex](#why-we-added-livekit-over-convex-for-the-english-microphone)
@@ -41,8 +71,6 @@ When the pastor says “Mark chapter two, verse five,” tap to read the passage
 - [Two-phone rehearsal](#rehearse-on-two-phones)
 - [Full guide](docs/guide.md)
 - [Build log](hackathon.md)
-- [Changelog](CHANGELOG.md)
-- [Open work](TODO.md)
 
 ## Listening modes
 
@@ -152,7 +180,7 @@ Set these in the same deployment’s **Environment Variables** panel. Live funct
 
 Hosts use [WorkOS AuthKit](https://workos.com/docs/authkit/nextjs). Listeners, the sample and published guides remain public. Each account has its own dashboard at `/host`, creation form at `/host/new` and private service history and notes at `/host/archive`. A signed-in user can publish. There is no church membership restriction.
 
-**Library** is the English host view of published sermons. **My archive** keeps private notes alongside past services. Share the read-only church page from Overview for visitors to browse in English, French or Spanish. Demo sermons start off. Enable them on Overview to include them in the same list and search on both pages across devices.
+**Library** is the English host view of published sermons. **My archive** keeps private notes alongside past services. Share the read-only church page from Overview for visitors to browse in English, French or Spanish. Five labeled demo sermons appear by default. Turn off **Show demo sermons** on **Overview** to hide them from both libraries, search and Connections. The setting follows your church across devices.
 
 For each language, AmenLingo asks Workers AI for a study with five required fields using JSON Schema. It checks every section before saving and retries missing languages once using a numbered list.
 

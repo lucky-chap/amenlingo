@@ -104,6 +104,11 @@ export function captureTime(at?: number) {
   return at && Math.abs(at - now) < 60_000 ? at : now
 }
 
+// A missing setting uses the default. An unknown church has no library.
+export function demosVisible(church: Doc<"churches"> | null) {
+  return !!church && church.showDemos !== false
+}
+
 export function findChurch(ctx: QueryCtx, owner: string) {
   return ctx.db
     .query("churches")

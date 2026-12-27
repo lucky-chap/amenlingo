@@ -9,7 +9,7 @@ import { api, internal } from "../convex/_generated/api"
 const modules = import.meta.glob("../convex/**/*.ts")
 const { create, watch, publish, end } = api.rooms
 
-async function setup() {
+async function setup({ existingOptOut = false } = {}) {
   const backend = convexTest(schema, modules)
   rateLimiter.register(backend)
   workflow.register(backend)
@@ -17,7 +17,17 @@ async function setup() {
     client_id: "client_test_app",
     subject: "host",
   })
-  await t.mutation(api.rooms.saveChurch, { name: "Test Church" })
+  // A pre-existing church with demos off isolates tests of real-service data
+  // and provider calls from the shared sample collection.
+  if (existingOptOut)
+    await t.run((ctx) =>
+      ctx.db.insert("churches", {
+        owner: "host",
+        name: "Test Church",
+        showDemos: false,
+      })
+    )
+  else await t.mutation(api.rooms.saveChurch, { name: "Test Church" })
   return t
 }
 
@@ -378,7 +388,7 @@ test("connected study shares earlier excerpts, scopes access and caps questions"
   )
   vi.stubGlobal("fetch", request)
   try {
-    const t = await setup()
+    const t = await setup({ existingOptOut: true })
     const churchId = (await t.query(api.rooms.hostProfile))!.churchId!
     await t.run((ctx) =>
       ctx.db.insert("guides", {
@@ -447,7 +457,7 @@ test("partner archive is automatic even for legacy false flags and handles throt
   const request = vi.fn(async () => new Response("", { status: 429 }))
   vi.stubGlobal("fetch", request)
   try {
-    const t = await setup()
+    const t = await setup({ existingOptOut: true })
     expect((await t.query(api.rooms.settings)).partnerStudy).toBe(true)
     for (const partnerStudy of [false, true]) {
       request.mockClear()
@@ -539,7 +549,7 @@ test("Ask AI resolves scripture follow-ups and scopes automatic archive searches
   })
   vi.stubGlobal("fetch", request)
   try {
-    const t = await setup()
+    const t = await setup({ existingOptOut: true })
     const churchId = (await t.query(api.rooms.hostProfile))!.churchId!
     await t.run((ctx) =>
       ctx.db.insert("guides", {
@@ -885,7 +895,7 @@ test("questions prioritize a matching translated excerpt beyond the first five h
 })
 
 test("an existing guide gains links as related sermons are published", async () => {
-  const t = await setup()
+  const t = await setup({ existingOptOut: true })
   const churchId = (await t.query(api.rooms.hostProfile))!.churchId!
   const add = (date: number, en: string) =>
     t.run((ctx) =>
@@ -947,7 +957,7 @@ test("connections show the matching excerpts in French and fall back together to
 })
 
 test("private live captions become searchable passages beyond the sample after expiry", async () => {
-  const t = await setup()
+  const t = await setup({ existingOptOut: true })
   const host = await t.mutation(create, { title: "A" })
   const search = (words: string) =>
     t.query(api.study.discover, {
@@ -1022,7 +1032,7 @@ test("a durable guide includes unsampled evidence and indexes every language in 
     })
   })
   try {
-    const t = await setup()
+    const t = await setup({ existingOptOut: true })
     const host = await t.mutation(create, { title: "Study" })
     for (let i = 1; i <= 155; i++) {
       await t.mutation(publish, {
@@ -1103,7 +1113,7 @@ test("a comparison cites the exact passages of two different services with surro
 })
 
 test("older public guides are indexed once without inventing missing captions", async () => {
-  const t = await setup()
+  const t = await setup({ existingOptOut: true })
   const churchId = (await t.query(api.rooms.hostProfile))!.churchId!
   const guideId = await t.run((ctx) =>
     ctx.db.insert("guides", {
@@ -1126,7 +1136,7 @@ test("older public guides are indexed once without inventing missing captions", 
   ).toBeUndefined()
 })
 
-test("demo visibility follows the church across sessions, public listings and search", async () => {
+test("demos default on across host and public libraries and respect each church’s opt-out", async () => {
   const guest = convexTest(schema, modules)
   rateLimiter.register(guest)
   workflow.register(guest)
@@ -1159,18 +1169,23 @@ test("demo visibility follows the church across sessions, public listings and se
   await expect(guest.mutation(toggle, { visible: true })).rejects.toThrow(
     /Sign in/
   )
-  expect(await list(a)).toEqual([])
-  await alice.mutation(toggle, { visible: true })
   expect((await host("a").query(api.rooms.hostProfile))?.showDemos).toBe(true)
-  expect(await list(a)).toHaveLength(5)
-  expect(await list(b)).toEqual([])
+  const samples = await list(a)
+  expect(samples).toHaveLength(5)
+  expect(await list(b)).toEqual(samples)
+  expect(
+    (await alice.query(api.study.library, { demo: true, paginationOpts })).page
+  ).toEqual(samples)
   expect((await search(a)).length).toBeGreaterThan(0)
-  expect(await search(b)).toEqual([])
-  await bob.mutation(toggle, { visible: true })
+  expect(await search(b)).toEqual(await search(a))
   await alice.mutation(toggle, { visible: false })
+  await alice.mutation(api.rooms.saveChurch, { name: "Renamed" })
+  expect((await host("a").query(api.rooms.hostProfile))?.showDemos).toBe(false)
   expect(await list(a)).toEqual([])
   expect(await search(a)).toEqual([])
-  expect(await list(b)).toHaveLength(5)
+  expect(await list(b)).toEqual(samples)
+  await alice.mutation(toggle, { visible: true })
+  expect(await list(a)).toEqual(samples)
 })
 
 test("faith demos are shared, searchable and separate from recorded services", async () => {
@@ -1180,8 +1195,6 @@ test("faith demos are shared, searchable and separate from recorded services", a
   await t.mutation(publish, { ...host, en: "Faith" })
   await t.mutation(end, host)
   await t.finishAllScheduledFunctions(vi.runAllTimers)
-  await t.mutation(api.study.setDemoVisibility, { visible: true })
-  await t.mutation(api.study.setDemoVisibility, { visible: true })
   const { page } = await t.query(api.study.library, {
     demo: true,
     paginationOpts,
@@ -1233,6 +1246,28 @@ test("faith demos are shared, searchable and separate from recorded services", a
   ).toBe(true)
 })
 
+test("churches without a saved preference see the shared samples, but unknown church links do not", async () => {
+  const t = await setup()
+  const churchId = await t.run((ctx) =>
+    ctx.db.insert("churches", { owner: "legacy", name: "Legacy" })
+  )
+  const paginationOpts = { numItems: 20, cursor: null }
+  const samples = () =>
+    t.query(api.study.library, { churchId, demo: true, paginationOpts })
+  const search = () =>
+    t.query(api.study.discover, {
+      churchId,
+      collection: "demo",
+      words: "faith",
+      paginationOpts,
+    })
+  expect((await samples()).page).toHaveLength(5)
+  expect((await search()).page.length).toBeGreaterThan(0)
+  await t.run((ctx) => ctx.db.delete("churches", churchId))
+  expect((await samples()).page).toEqual([])
+  expect((await search()).page).toEqual([])
+})
+
 test("demo archival sends five multilingual studies to an isolated namespace only once", async () => {
   const t = await setup()
   await t.mutation(api.study.setDemoVisibility, { visible: true })
@@ -1268,7 +1303,7 @@ test("demo archival sends five multilingual studies to an isolated namespace onl
 })
 
 test("the faith series refreshes existing samples and their search rows without breaking bookmarks", async () => {
-  const t = await setup()
+  const t = await setup({ existingOptOut: true })
   const id = await t.run(async (ctx) => {
     const guideId = await ctx.db.insert("guides", {
       demo: true,
@@ -1290,7 +1325,7 @@ test("the faith series refreshes existing samples and their search rows without 
     })
     return guideId
   })
-  // A direct bookmark can open before the Recent page runs the seed mutation.
+  // A direct bookmark can open before the host re-enables demos.
   const expectedDate = Date.UTC(2026, 11, 20, 10)
   const paginationOpts = { numItems: 20, cursor: null }
   expect((await t.query(api.study.detail, { id }))?.serviceDate).toBe(
@@ -1346,7 +1381,6 @@ test("the faith series refreshes existing samples and their search rows without 
 test("Library keeps sample pagination separate from church services and honors the demo toggle", async () => {
   const t = await setup()
   const churchId = (await t.query(api.rooms.hostProfile))!.churchId!
-  await t.mutation(api.study.setDemoVisibility, { visible: true })
   const id = await t.run((ctx) =>
     ctx.db.insert("guides", {
       churchId,
@@ -1611,6 +1645,7 @@ test("same-name churches have separate libraries, search and owner-only sermon c
   const paginationOpts = { cursor: null, numItems: 10 }
   for (const host of [alice, bob])
     await host.mutation(api.rooms.saveChurch, { name: "Same" })
+  await alice.mutation(api.study.setDemoVisibility, { visible: false })
   const churchId = (await alice.query(api.rooms.hostProfile))!.churchId!
   const room = await alice.mutation(create, { title: "First" })
   await alice.mutation(publish, { ...room, en: "Faith and hope" })

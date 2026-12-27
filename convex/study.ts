@@ -27,6 +27,7 @@ import {
 import {
   query,
   type ActionCtx,
+  type MutationCtx,
   action,
   env,
   internalAction,
@@ -36,7 +37,14 @@ import {
 } from "./_generated/server"
 import { internal } from "./_generated/api"
 import { textFields, earlierGuide, language, titleTranslations } from "./schema"
-import { findRoom, limiter, findChurch, hostId, visibleRelated } from "./access"
+import {
+  findRoom,
+  limiter,
+  demosVisible,
+  findChurch,
+  hostId,
+  visibleRelated,
+} from "./access"
 import type { Doc, Id } from "./_generated/dataModel"
 import { highlights } from "../lib/study"
 import { studyParts, studyRequest, validStudy } from "../lib/study-writing"
@@ -596,7 +604,7 @@ export const library = query({
     const church = churchId
       ? await ctx.db.get("churches", churchId)
       : await findChurch(ctx, await hostId(ctx))
-    if (!church || (demo && !church.showDemos))
+    if (!church || (demo && !demosVisible(church)))
       return { page: [], isDone: true, continueCursor: "" }
     const feed = demo
       ? guides.withIndex("by_demo_date", (q) => q.eq("demo", true))
@@ -645,7 +653,7 @@ export const detail = query({
     }
     if (
       g.demo ||
-      (g.churchId && (await ctx.db.get("churches", g.churchId))?.showDemos)
+      (g.churchId && demosVisible(await ctx.db.get("churches", g.churchId)))
     ) {
       const samples = await guides
         .withIndex("by_demo_date", (q) => q.eq("demo", true))
@@ -938,7 +946,7 @@ export const discover = query({
     if (
       collection === "demo" &&
       churchId &&
-      !(await ctx.db.get("churches", churchId))?.showDemos
+      !demosVisible(await ctx.db.get("churches", churchId))
     )
       return { page: [], isDone: true, continueCursor: "" }
     const scope =
@@ -971,7 +979,7 @@ export const discover = query({
       scope &&
       !collection &&
       !paginationOpts.cursor &&
-      (await ctx.db.get("churches", scope))?.showDemos
+      demosVisible(await ctx.db.get("churches", scope))
     const sampleHits = includeSamples
       ? await ctx.db
           .query("transcript")
@@ -1175,7 +1183,6 @@ export const indexLegacy = internalMutation({
   },
 })
 
-// Seed the fixed samples in the same transaction that makes them visible.
 export const setDemoVisibility = mutation({
   args: { visible: v.boolean() },
   returns: v.null(),
@@ -1183,80 +1190,84 @@ export const setDemoVisibility = mutation({
     const church = await findChurch(ctx, await hostId(ctx))
     if (!church) throw new ConvexError("Set up your church first.")
     await ctx.db.patch("churches", church._id, { showDemos: visible })
-    if (!visible) return null
-    const existing = await ctx.db
-      .query("guides")
-      .withIndex("by_demo_date", (q) => q.eq("demo", true))
-      .take(faithDemos.length)
-    for (const [index, demo] of faithDemos.entries()) {
-      const { date } = demo
-      const saved = existing.find((g) => serviceDate(g) === date)
-      const refresh = saved?.date !== date
-      if (
-        !refresh &&
-        (saved?.studyNamespace === demoNamespace || !env.SUPERMEMORY_API_KEY)
-      )
-        continue
-      const guide = demo.en.slice(0, 3).map((en, i) => ({
-        sequence: i + 1,
-        en,
-        fr: demo.fr[i],
-        es: demo.es[i],
-      }))
-      const fields = {
-        demo: true,
-        date,
-        title: demo.title,
-        earlierReferences: [demo.reference],
-        guide,
-        teachings: [guide[0]],
-        legacyIndexed: true,
-        lineCount: guide.length,
-        topics: [...new Set(guide.flatMap((line) => concepts(line.en)))],
-        study: { en: demo.en, fr: demo.fr, es: demo.es },
-      }
-      const id = saved?._id ?? (await ctx.db.insert("guides", fields))
-      if (refresh) {
-        if (saved)
-          await ctx.db.patch(id, {
-            ...fields,
-            related: [],
-            archiveStatus: undefined,
-            studyNamespace: undefined,
-          })
-        for (const line of guide) {
-          const row =
-            saved &&
-            (await ctx.db
-              .query("transcript")
-              .withIndex("by_guide_sequence", (q) =>
-                q.eq("guideId", id).eq("sequence", line.sequence)
-              )
-              .unique())
-          const entry = {
-            ...line,
-            guideId: id,
-            demo: true,
-            published: true,
-            search: searchable(line),
-          }
-          if (row) await ctx.db.patch(row._id, entry)
-          else await ctx.db.insert("transcript", entry)
-        }
-      }
-      if (env.SUPERMEMORY_API_KEY) {
-        await ctx.db.patch(id, {
-          studyNamespace: demoNamespace,
-          archiveStatus: "pending",
-        })
-        await ctx.scheduler.runAfter(index * 15000, internal.study.archive, {
-          id,
-        })
-      }
-    }
+    if (visible) await ensureFaithDemos(ctx)
     return null
   },
 })
+
+// Both onboarding and re-enabling demos share these five records.
+export async function ensureFaithDemos(ctx: MutationCtx) {
+  const existing = await ctx.db
+    .query("guides")
+    .withIndex("by_demo_date", (q) => q.eq("demo", true))
+    .take(faithDemos.length)
+  for (const [index, demo] of faithDemos.entries()) {
+    const { date } = demo
+    const saved = existing.find((g) => serviceDate(g) === date)
+    const refresh = saved?.date !== date
+    if (
+      !refresh &&
+      (saved?.studyNamespace === demoNamespace || !env.SUPERMEMORY_API_KEY)
+    )
+      continue
+    const guide = demo.en.slice(0, 3).map((en, i) => ({
+      sequence: i + 1,
+      en,
+      fr: demo.fr[i],
+      es: demo.es[i],
+    }))
+    const fields = {
+      demo: true,
+      date,
+      title: demo.title,
+      earlierReferences: [demo.reference],
+      guide,
+      teachings: [guide[0]],
+      legacyIndexed: true,
+      lineCount: guide.length,
+      topics: [...new Set(guide.flatMap((line) => concepts(line.en)))],
+      study: { en: demo.en, fr: demo.fr, es: demo.es },
+    }
+    const id = saved?._id ?? (await ctx.db.insert("guides", fields))
+    if (refresh) {
+      if (saved)
+        await ctx.db.patch(id, {
+          ...fields,
+          related: [],
+          archiveStatus: undefined,
+          studyNamespace: undefined,
+        })
+      for (const line of guide) {
+        const row =
+          saved &&
+          (await ctx.db
+            .query("transcript")
+            .withIndex("by_guide_sequence", (q) =>
+              q.eq("guideId", id).eq("sequence", line.sequence)
+            )
+            .unique())
+        const entry = {
+          ...line,
+          guideId: id,
+          demo: true,
+          published: true,
+          search: searchable(line),
+        }
+        if (row) await ctx.db.patch(row._id, entry)
+        else await ctx.db.insert("transcript", entry)
+      }
+    }
+    if (env.SUPERMEMORY_API_KEY) {
+      await ctx.db.patch(id, {
+        studyNamespace: demoNamespace,
+        archiveStatus: "pending",
+      })
+      await ctx.scheduler.runAfter(index * 15000, internal.study.archive, {
+        id,
+      })
+    }
+  }
+}
 
 export const retryFaithArchive = internalMutation({
   args: {},

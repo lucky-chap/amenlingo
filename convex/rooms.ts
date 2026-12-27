@@ -1,6 +1,7 @@
 import { paginationOptsValidator } from "convex/server"
 import { start } from "@convex-dev/workflow"
 import { searchable } from "../lib/companion"
+import { ensureFaithDemos } from "./study"
 import { retainTranslation } from "./transcript"
 import type { Doc } from "./_generated/dataModel"
 import { preparedTitles } from "../lib/sermon-titles"
@@ -34,6 +35,7 @@ import {
   ownsRoom,
   findRoom,
   findChurch,
+  demosVisible,
   visibleRelated,
   host,
   limiter,
@@ -736,7 +738,7 @@ export const hostProfile = query({
     return {
       churchId: church?._id,
       churchName: church?.name ?? null,
-      showDemos: church?.showDemos ?? false,
+      showDemos: demosVisible(church),
     }
   },
 })
@@ -753,6 +755,7 @@ export const saveChurch = mutation({
     if (church) await ctx.db.patch("churches", church._id, { name })
     else {
       await ctx.db.insert("churches", { owner, name })
+      await ensureFaithDemos(ctx)
       const earlier = await ctx.db
         .query("hostArchives")
         .withIndex("by_owner_date", (q) => q.eq("owner", owner))

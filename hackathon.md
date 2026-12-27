@@ -2,7 +2,7 @@
 
 - **Project:** AmenLingo
 - **Event:** Build Break
-- **What it does:** Congregants scan a QR code to follow a live English sermon on their phones with captions and audio in English, French or Spanish.
+- **What it does:** Congregants scan a QR code to follow a live English sermon on their phones with captions and audio in English, French or Spanish captions and audio, then revisit it through a multilingual study guide.
 - **Live app:** https://amenlingo.vercel.app
 - **Repo:** https://github.com/lucky-chap/amenlingo
 - **Frontend:** Vercel
@@ -13,82 +13,95 @@
 - **Auth:** WorkOS
 - **AI models:** assemblyai-stt-3-7-realtime, assemblyai-tts-1-1, granite-4.0-h-micro (optional Cloudflare Workers AI)
 - **Started:** 2026-12-23T10:40:50Z
-- **Last updated:** 2026-12-27T21:34:06Z
+- **Last updated:** 2026-12-27T21:54:45Z
 
 ## Partner evidence
 
 - **Convex:** Interpreter invites and expiring assignments, room-scoped glossaries, full transcripts, indexed passage search, durable guide writing with owner controls and internal recovery and anonymous listener heartbeats use Convex. Realtime rooms and channel subscriptions share captions and ordered clips. Mutations store MP3 or WAV files and metadata together. Scheduled functions expire audio and rooms. Rate limiting covers creation, publishing and provider use (`convex/rooms.ts`, `convex/audio.ts`, `convex/study.ts`, `convex/access.ts`, `convex/convex.config.ts`).
-- **WorkOS:** AuthKit handles host sign-in and registration with a Next.js proxy and callback. Convex checks host ownership and restricts private notes (`proxy.ts`, `app/callback/route.ts`, `convex/auth.config.ts`, `convex/access.ts`). Development is connected. Both hosted forms opened, and signed-in access remains unverified.
+- **WorkOS:** AuthKit handles host sign-in and registration with a Next.js proxy and callback. Convex checks host ownership and restricts private notes (`proxy.ts`, `app/callback/route.ts`, `convex/auth.config.ts`, `convex/access.ts`). The builder confirmed sign-in, dashboard access, logout and private archive isolation across two accounts.
 - **AssemblyAI:** When configured, the host streams PCM using a temporary token and the server synthesizes translated turns. Token issuance worked in cloud development. Transcription and synthesis tests used simulated responses (`lib/live-mic.ts`, `convex/providers.ts`, `convex/speech.ts`).
-- **Supermemory:** A direct live search retrieved all five public demo adaptations in a separate namespace. Scheduled multilingual uploads use simulated provider responses in tests (`convex/study.ts`, `tests/rooms.test.ts`).
-- **Sentry:** We used the Sentry browser SDK to report microphone, upload, caption, playback and page errors when a DSN is configured. A simulated request confirmed that the event included the screen and error category without sermon text or a room code. The local DSN passed a simulated delivery check. Live delivery remains unverified (`lib/report.ts`, `lib/live-mic.ts`, `lib/original-uploads.ts`, `components/publisher.tsx`, `lib/player.ts`, `app/error.tsx`).
+- **Supermemory:** A direct live search retrieved all five public demo adaptations in a separate namespace. The builder confirmed live indexing and retrieval across two services. Automated upload tests use simulated responses (`convex/study.ts`, `tests/rooms.test.ts`).
+- **Sentry:** We used the Sentry browser SDK to report microphone, upload, caption, playback and page errors when a DSN is configured. A simulated request confirmed that the event included the screen and error category without sermon text or a room code. The local DSN passed a simulated delivery check. The builder confirmed receipt of a live error event in Sentry (`lib/report.ts`, `lib/live-mic.ts`, `lib/original-uploads.ts`, `components/publisher.tsx`, `lib/player.ts`, `app/error.tsx`).
+
+## Verification status
+
+The [seven builder confirmations](#2026-12-27---builder-confirmations) and [two-phone playback check](#2026-12-27---two-phone-playback-and-video-demo) cover the latest reported results. The dated entries below describe what each test established at the time. The public site uses Convex development.
+
+The [French interpreter pilot](HUMAN_HANDOFF.md) is on hold. The LiveKit playback and failover check covered the service audio path. Testing a volunteer takeover and revoking the interpreter’s microphone access are separate checks.
 
 ## Log
 
 ### 2026-12-23
+
 Started with a Next.js App Router template (`app/page.tsx`, `app/layout.tsx`) and an empty Convex backend.
 The start time is the original page’s modification time, before the initial commit.
 
 ### 2026-12-23 - V1 local prototype
+
 Hosts share a code, link or QR code and publish typed or spoken English phrases. Convex sends captions to listeners. Each browser can read them aloud, and the preacher’s audio stays out of the room (`components/publisher.tsx`, `hooks/use-microphone.ts`, `hooks/use-speech.ts`).
 Hosts can supply translations or enable the browser’s Translator API. The sample uses seven prepared lines in three languages (`lib/translation.ts`, `lib/service.ts`, `app/demo/page.tsx`).
-Two browser sessions verified joining, receiving captions, switching languages and ending a service on local Convex. The development client also connected to Convex Cloud. The full cloud room flow remains unverified (`scripts/local.mjs`, `app/(live)/layout.tsx`).
+Two browser sessions verified joining, receiving captions, switching languages and ending a service on local Convex. The development client also connected to Convex Cloud. The full cloud room flow was unverified in this check (`scripts/local.mjs`, `app/(live)/layout.tsx`).
 Microphone input, automatic translation and speech playback were tested with simulated browser APIs. Ten tests, typechecking, lint and the production build passed locally (`tests/rooms.test.ts`, `tests/translation.test.ts`).
 
 ### 2026-12-23 - 02f01a1
+
 V2 uses one microphone for live transcription and original English WAV clips. Optional Groq translation and AssemblyAI speech run once per language for the room. The listener can pause, switch languages, jump to live or choose a labeled browser fallback (`public/pcm-worklet.js`, `convex/speech.ts`, `components/channel.tsx`, `lib/player.ts`).
 The local Convex preview passed room creation, sample caption delivery in French and room ending. All 24 tests, typechecking, lint and production build passed (`tests/microphone.test.ts`, `tests/pipeline.test.ts`, `tests/player.test.ts`).
 A separate Chromium rehearsal used synthetic mic input, three listener contexts, simulated providers and in-memory Convex. Over 128.5 seconds of audio it published 25 unique turns despite repeated finals and a forced reconnect. It exercised pause, return to live and language switching.
 From the first PCM frame, first captions appeared in 5.03–5.07 s. Web Audio scheduled English at 0.985 s, French at 5.152 s and Spanish at 5.150 s. The fixture finalized every five seconds. See [measurement details](README.md#verification).
-A physical mic, separate phones, live model quality, real headphone latency and Sentry delivery still need verification. The frontend ran locally.
+A physical mic, separate phones, live model quality, real headphone latency and Sentry delivery had yet to be verified. The frontend ran locally.
 
 ### 2026-12-23 - 5959a31
+
 The host shows the connected backend and provider settings. English mic uploads now buffer short stalls and report gaps separately from transcription errors. The listener can download up to three English clips concurrently and plays them in order (`components/host-settings.tsx`, `lib/original-uploads.ts`, `lib/player.ts`).
-Two Chromium sessions used Convex Cloud development with a synthetic microphone. The host received a real AssemblyAI token and the test intercepted the speech socket. With acknowledgments held for 4.4 s, all 13 English clips reached Web Audio in the final run. Capture-to-scheduled-playback delay grew from 5.97 s to 16.29 s. An earlier run had six download timeouts. Physical headphone latency and live translated audio remain unverified.
+Two Chromium sessions used Convex Cloud development with a synthetic microphone. The host received a real AssemblyAI token and the test intercepted the speech socket. With acknowledgments held for 4.4 s, all 13 English clips reached Web Audio in the final run. Capture-to-scheduled-playback delay grew from 5.97 s to 16.29 s. An earlier run had six download timeouts. Physical headphone latency and live translated audio were unverified in this run.
 French and Spanish readers now keep the last translated caption visible and show only their selected language in history. Translated audio downloads have 25 seconds to finish. Gap warnings clear after a later clip finishes playing (`components/reader.tsx`, `components/channel.tsx`, `lib/player.ts`).
 The mic warns after 30 seconds without captions and allows extra time when it detects sound. Normal stops allow up to eight seconds for buffered uploads. Ending the service stops capture immediately. Convex discards late clips after checking host authorization (`lib/live-mic.ts`, `convex/access.ts`, `convex/audio.ts`).
 Live rooms request headphone playback on join. French and Spanish share completed turns and show the caption for the playing translation. Switching mid-clip restarts that turn in the new language. A browser may require a tap (`components/reader.tsx`, `components/channel.tsx`, `lib/player.ts`).
-Server translations now allow 1,200 characters and speech synthesis has a 22-second timeout. Tests used simulated providers for expanded Spanish text and simulated playback for language switching and blocked autoplay. The reported Spanish generation failure remains unconfirmed with live providers (`convex/providers.ts`, `tests/pipeline.test.ts`, `tests/player.test.ts`).
-All 47 tests, typechecking, lint and the production build passed locally. Tests cover delayed recognition, upload recovery, out-of-order downloads, caption language and late uploads after shutdown (`tests/microphone.test.ts`, `tests/player.test.ts`, `tests/reader.test.ts`, `tests/pipeline.test.ts`). Repeated WebSocket reconnects and delays on long translations still need investigation. Continuous audio streaming remains planned.
+Server translations now allow 1,200 characters and speech synthesis has a 22-second timeout. Tests used simulated providers for expanded Spanish text and simulated playback for language switching and blocked autoplay. The tests did not reproduce the reported Spanish generation failure with live providers (`convex/providers.ts`, `tests/pipeline.test.ts`, `tests/player.test.ts`).
+All 47 tests, typechecking, lint and the production build passed locally. Tests cover delayed recognition, upload recovery, out-of-order downloads, caption language and late uploads after shutdown (`tests/microphone.test.ts`, `tests/player.test.ts`, `tests/reader.test.ts`, `tests/pipeline.test.ts`). Repeated WebSocket reconnects and delays on long translations prompted further investigation. Continuous audio streaming was planned at this stage.
 
 ### 2026-12-23 - working tree
+
 Experimental French and Spanish narration uses one AssemblyAI HTTP stream per translated turn and language. Convex publishes ordered WAV parts through realtime subscriptions and deletes them on expiry (`convex/providers.ts`, `lib/speech-stream.ts`, `convex/audio.ts`). The host requests a 960 ms maximum pause. The reader measures stage timings locally and can shorten quiet pauses when it falls behind (`lib/live-mic.ts`, `lib/player.ts`, `lib/catch-up.ts`).
-Local Chromium with synthetic PCM and blob URLs scheduled the first audio at 57 ms. The simulated stream closed at 689 ms. Three parts finished once each. Separate tests checked early publication, interrupted streams, ordering and cleanup. All 54 tests, typechecking, lint and production build passed. Live provider latency, physical headphone playback and the effect on Scripture quotations still need a device rehearsal.
+Local Chromium with synthetic PCM and blob URLs scheduled the first audio at 57 ms. The simulated stream closed at 689 ms. Three parts finished once each. Separate tests checked early publication, interrupted streams, ordering and cleanup. All 54 tests, typechecking, lint and production build passed. Live provider latency, physical headphone playback and the effect on Scripture quotations had yet to be rehearsed on a device.
 After reports of delayed narration, the default changed to a single shared 48 kbps MP3 per translated turn. The listener can fetch the next translation while waiting for the current file and preserves playback order (`convex/providers.ts`, `convex/audio.ts`, `lib/player.ts`).
-Chromium with synthetic 4.5-second audio, 200 ms request overhead and 24,000 bytes/s throughput started MP3 at 1.371 s (27,360 bytes) and multipart WAV at 1.538 s (144,132 bytes). WAV playback then stalled for about three seconds between parts. This comparison excludes generation and cloud processing. All 55 tests, typechecking, lint and the production build passed. Real speech-to-headphone latency still needs measurement.
+Chromium with synthetic 4.5-second audio, 200 ms request overhead and 24,000 bytes/s throughput started MP3 at 1.371 s (27,360 bytes) and multipart WAV at 1.538 s (144,132 bytes). WAV playback then stalled for about three seconds between parts. This comparison excludes generation and cloud processing. All 55 tests, typechecking, lint and the production build passed. Real speech-to-headphone latency had yet to be measured.
 Added optional LiveKit WebRTC for the English microphone. Convex checks room access before signing short-lived grants. The host reuses one capture and can return to WAV uploads after a relay failure. The fallback allows eight uploads in a burst at 65 per minute (`convex/livekit.ts`, `convex/audio.ts`, `lib/live-audio.ts`, `lib/live-mic.ts`).
-Local tests verified signed grants, ended rooms, simulated upload bypass, fallback and burst limits. All 58 tests, typechecking, lint and the production build passed. LiveKit Cloud transport and headphone playback on physical devices remain unverified.
-Verified that the Convex Cloud development backend has the LiveKit settings and room functions. A read-only LiveKit Cloud request succeeded with the provider clock after a local clock mismatch. No media was transmitted. Live playback and physical headphone latency remain unverified.
+Local tests verified signed grants, ended rooms, simulated upload bypass, fallback and burst limits. All 58 tests, typechecking, lint and the production build passed. This run used simulated transport and did not test headphones on physical devices.
+Verified that the Convex Cloud development backend has the LiveKit settings and room functions. A read-only LiveKit Cloud request succeeded with the provider clock after a local clock mismatch. No media was transmitted. This read-only check could not measure playback or headphone latency.
 The host now shows LiveKit setup, connection and fallback. English listeners see the audio source above playback. At 375 px, Chromium with simulated mic and LiveKit events verified these states and a newer French caption during earlier speech. An isolated local Convex room verified the unconfigured state, a sample caption and service ending (`components/publisher.tsx`, `components/channel.tsx`, `components/reader.tsx`).
 The mic requests 640 ms maximum silence and earlier finals for continuous speech. Browser translation can overlap earlier sends. Convex shares the opening of a streamed MP3 and the listener continues from the same point in the complete file (`lib/live-mic.ts`, `convex/audio.ts`, `lib/speech-stream.ts`, `lib/player.ts`).
 With simulated delivery and a synthetic tone, Chromium scheduled playback at 143 ms versus 667 ms for the complete MP3. The handoff at 1.416 s excluded a small difference at the end of the partial decode. See [test conditions](README.md#verification).
-All 69 automated tests, typechecking, lint and the production build passed locally. LiveKit Cloud playback, real translation latency, phrase boundaries and headphone timing still need a live rehearsal.
-Filtered common noise markers and translation replies asking for source text. Added overload recovery and limited recognition warnings to sustained audio. Playback warnings follow the spoken turn (`convex/providers.ts`, `convex/speech.ts`, `lib/live-mic.ts`, `components/channel.tsx`). All 73 tests, lint and production build passed locally with simulated providers. The live Spanish failure remains undiagnosed.
+All 69 automated tests, typechecking, lint and the production build passed locally. This run did not measure LiveKit Cloud playback, translation delay, phrase boundaries or headphone timing.
+Filtered common noise markers and translation replies asking for source text. Added overload recovery and limited recognition warnings to sustained audio. Playback warnings follow the spoken turn (`convex/providers.ts`, `convex/speech.ts`, `lib/live-mic.ts`, `components/channel.tsx`). All 73 tests, lint and production build passed locally with simulated providers. This run did not establish the cause of the earlier Spanish failure.
 The host now shows translation failure categories and a browser translation option. A simulated persistent rate limit verified safe feedback without provider details (`convex/speech.ts`, `components/publisher.tsx`). All 74 tests, typechecking, lint and build passed locally. Recent cloud job timings showed fast completions but could not identify the live provider failure.
-The host can repair the newest missing translation before its slot expires. Simulated tests verified authorization, unchanged caption order and single playback (`convex/rooms.ts`, `components/publisher.tsx`, `lib/player.ts`). All 76 tests, lint and production build passed. A development job failed after two attempts without a saved translation. Its cause remains unknown and live recovery is unverified.
+The host can repair the newest missing translation before its slot expires. Simulated tests verified authorization, unchanged caption order and single playback (`convex/rooms.ts`, `components/publisher.tsx`, `lib/player.ts`). All 76 tests, lint and production build passed. A development job failed after two attempts without a saved translation. The cause was unknown and this test did not cover live recovery.
 
 ### 2026-12-24 - browser setup and translation review
+
 The host reported a French translation limit warning. The server maps Groq HTTP 429 to that warning. The exact quota remains unknown (`convex/speech.ts`, `components/channel.tsx`).
-In a manual Chrome check, the host found French available and reported that Spanish finished installing. The existing host browser option requires both translators and can retry a missing translation (`lib/translation.ts`, `components/publisher.tsx`). Live caption recovery and translated audio still need verification.
+In a manual Chrome check, the host found French available and reported that Spanish finished installing. The existing host browser option requires both translators and can retry a missing translation (`lib/translation.ts`, `components/publisher.tsx`). Live caption recovery and translated audio had yet to be verified.
 AssemblyAI handles transcription and narration separately. Direct speech-to-speech remains disabled (`convex/providers.ts`). Proposed church features include Scripture detection, church branding and biblical vocabulary support.
 
 ### 2026-12-24 - working tree
+
 The live reader and demo detect Scripture locally from English captions through the displayed turn. Listeners can expand recent references in three languages. GetBible receives only the requested edition and chapter path without a referrer (`lib/scripture.ts`, `components/scripture.tsx`, `components/reader.tsx`). The church roadmap tracks completed work and remaining features (`TODO.md`).
 All 80 tests, TypeScript, ESLint and both Next.js production builds passed after retrying builds outside the sandbox. Simulated captions covered split references, ranges, playback order and invalid citations (`tests/scripture.test.ts`).
-At 375 px, Chromium retrieved seven verses per language from live GetBible using the prepared demo and recovered from a simulated network failure. Live microphone recognition and bilingual review remain unverified.
+At 375 px, Chromium retrieved seven verses per language from live GetBible using the prepared demo and recovered from a simulated network failure. Live microphone recognition and bilingual review were unverified in this run.
 Hosts can set Bible defaults per language and pin, replace or clear a passage. Convex checks the active host and shares validated settings through the room subscription. Listeners can override defaults in browser storage (`convex/rooms.ts`, `components/scripture-settings.tsx`, `components/scripture.tsx`).
 All 82 tests, typechecking, lint and production build passed. Simulated Convex tests verified host permissions, settings and pin removal. Chromium at 375 px loaded the demo range from live GetBible in nine editions and restored all three language preferences after reload. Shared controls still need a live multi-device rehearsal. Quotation matching without a citation remains exploratory.
 
 The host now tries already installed browser packs per language before Groq in automatic mode. The French warning suggests English if translation remains limited. Scripture follows playback or English caption progress independently of translation. Spoken pairs and immediate verse follow-ups are supported. Convex keeps up to 64 earlier reference labels as captions expire from the 24-line window (`lib/translation.ts`, `lib/scripture.ts`, `convex/rooms.ts`).
-The first local run passed 85 tests and the follow-up passed 86, both with TypeScript and ESLint. Simulations covered a French-only installed pack, split citation retention and consecutive verse references. Live microphone recognition, browser pack availability and Groq rate reduction remain unverified. Provider quotas still apply.
+The first local run passed 85 tests and the follow-up passed 86, both with TypeScript and ESLint. Simulations covered a French-only installed pack, split citation retention and consecutive verse references. Live microphone recognition, browser pack availability and Groq rate reduction were unverified in this run. Provider quotas still apply.
 
-The Scripture roadmap in `TODO.md` prioritizes a Supermemory search prototype and AssemblyAI keyterm testing. Confidence thresholds, host review and live accuracy checks are planned. Supermemory and optional Mastra remain proposals. No runtime changes or new test results.
+The Scripture roadmap in `TODO.md` prioritizes a Supermemory search prototype and AssemblyAI keyterm testing. Confidence thresholds, host review and live accuracy checks are planned. At this point Supermemory and Mastra were proposals. No runtime changes or new test results.
 
 ### 2026-12-24 - Scripture detection and delivery
 
 Final English captions now drive deterministic Scripture detection, including lists, aliases and contextual follow-ups. Convex stores validated history and host edits. LiveKit sends reference data to listeners in all three languages (`lib/scripture.ts`, `convex/rooms.ts`, `lib/live-audio.ts`).
 Local checks passed 194 tests, typechecking, lint and the production build after retrying outside the sandbox. Simulated AssemblyAI turns, Convex rooms and LiveKit delivery passed. The synthetic replay recorded seven hits, zero misses and zero false positives.
-At 375 px Chromium displayed the complete demo passage from live GetBible in all seven enabled public-domain editions. README.md records source and license details. Live preaching accuracy and a multi-device LiveKit rehearsal remain open.
+At 375 px Chromium displayed the complete demo passage from live GetBible in all seven enabled public-domain editions. README.md records source and license details. Live preaching accuracy and a multi-device LiveKit rehearsal were still open at this stage.
 
 ### 2026-12-24 - Caption-only backend compatibility
 
@@ -98,90 +111,90 @@ All 195 tests, typechecking, lint and build passed. Chromium displayed the reque
 ### 2026-12-24 - Convex type checking
 
 Reproduced six backend compiler errors missed by the app check. Switched the shared API type import to a relative path and added the Convex configuration to the typecheck script (`lib/service.ts`, `package.json`).
-Both local TypeScript checks, all 195 tests and lint passed. Backend sync and live microphone delivery remain unverified.
+Both local TypeScript checks, all 195 tests and lint passed. Backend sync and live microphone delivery were unverified in this run.
 
 ### 2026-12-24 - Service startup and network recovery
 
 Start service checks both browser translation packs before opening the microphone and connecting AssemblyAI and LiveKit. Hosts see transcription status and Scripture warnings. Automatic retries stop on pause or a prolonged outage (`hooks/use-language-packs.ts`, `lib/live-mic.ts`, `components/publisher.tsx`, `lib/scripture.ts`).
 All 200 tests, both TypeScript checks, lint and production build passed. The synthetic replay recorded seven hits without misses or false positives. Development settings reported speech and LiveKit enabled.
-Chromium at 375 px used a fake microphone with simulated browser packs, Convex, speech and LiveKit. Installed, missing and unsupported packs, local translation, offline recovery and pause passed. Real downloads and multi-device recovery during live preaching remain unverified.
+Chromium at 375 px used a fake microphone with simulated browser packs, Convex, speech and LiveKit. Installed, missing and unsupported packs, local translation, offline recovery and pause passed. Real downloads and multi-device recovery during live preaching were unverified in this run.
 
 ### 2026-12-25 - Join and reading layout
 
 Centered service entry, simplified the shared header and host panels, and reduced caption panel height above Scripture (app/page.tsx, components/header.tsx, app/globals.css).
-All 200 tests, both TypeScript checks and lint passed. Chromium showed no horizontal overflow on home, demo and host setup at 320, 375 and 1280 px. At 320 px the simulated sermon opened all seven verses from live GetBible in each language. Live microphone delivery and multi-device hosting remain unverified.
+All 200 tests, both TypeScript checks and lint passed. Chromium showed no horizontal overflow on home, demo and host setup at 320, 375 and 1280 px. At 320 px the simulated sermon opened all seven verses from live GetBible in each language. Live microphone delivery and multi-device hosting were unverified in this run.
 
 ### 2026-12-25 - Service checks and study guides
 
 Added a local microphone test and host readouts for active tabs by language, translation time and voice readiness. Browser and server translation apply optional host vocabulary before speech synthesis. Opt-in guides use sampled excerpts, host-selected teachings, private tab saves and text downloads (components/publisher.tsx, components/study.tsx, convex/rooms.ts, lib/glossary.ts).
 All 207 tests, both TypeScript checks, lint and production builds with Webpack and Turbopack passed. The restricted compiler could not bind a port. The standard build succeeded outside the sandbox.
-An isolated local Convex backend served a Chromium host and two listeners at phone widths. Counts, translated caption delivery, offline recovery, host-selected teaching delivery, private saves, guide download and demo completion passed. Microphone input and the translator were simulated. Real speech, language packs, physical phone playback and end-to-end timing remain unverified. No cloud deployment was made.
+An isolated local Convex backend served a Chromium host and two listeners at phone widths. Counts, translated caption delivery, offline recovery, host-selected teaching delivery, private saves, guide download and demo completion passed. Microphone input and the translator were simulated. Real speech, language packs, physical phone playback and end-to-end timing were unverified in this run. No cloud deployment was made.
 
 ### 2026-12-25 - French interpreter pilot
 
 Added opt-in French handoff with one-use invitations, a local microphone check, host approval and volunteer confirmation. Convex schedules assignment expiry and LiveKit removal. The player selects one microphone and discards old AI clips (convex/handoff.ts, convex/livekit.ts, lib/live-audio.ts, lib/player.ts).
 All 218 tests, both TypeScript checks, lint and the production build passed. Local Convex accepted the functions. Simulated rooms, locally verified grants and mocked track events covered permissions, expiry and fallback. Chromium at 375 px checked fragment removal and invalid invite handling. Ten synthetic Web Audio cycles isolated the expected tone at checks 160 ms after switching.
-Live volunteer audio, immediate server revocation, re-entry prevention, timing between samples and separate phones remain unverified. The pilot is for private rehearsals. Spanish remains on AI. No cloud deployment was made.
+Live volunteer audio, immediate server revocation, re-entry prevention, timing between samples and separate phones were unverified in this run. The pilot is for private rehearsals. Spanish remains on AI. No cloud deployment was made.
 
 ### 2026-12-25 - Discoverable handoff controls
 
-The host dashboard now shows the French handoff controls even when the service started without the pilot. Hosts can opt in during the service. Setup explains missing providers (components/interpreter-controls.tsx, convex/handoff.ts).
-All 219 tests, both TypeScript checks and lint passed. Simulated rendering showed all four action states. Chromium at 375 px showed setup while connecting. The configured backend initially reported both providers enabled, then timed out. The new mutation remains unverified on that backend.
+The pilot dashboard showed the French handoff controls and allowed hosts to opt in during a service. Setup explains missing providers (components/interpreter-controls.tsx, convex/handoff.ts).
+All 219 tests, both TypeScript checks and lint passed. Simulated rendering showed all four action states. Chromium at 375 px showed setup while connecting. The configured backend initially reported both providers enabled, then timed out. The new mutation was not verified on that backend during this run.
 
 ### 2026-12-25 - Solo interpreter rehearsal
 
-Added a three-line private practice flow in app/demo/handoff/page.tsx. The sample pastor pauses for an optional local French recording. The volunteer can listen back and resume automatic narration without a service or invitation. Live handoff still needs a second person.
-Chromium at 320 px with simulated speech and microphone input verified language order, recording, playback, microphone release, return to narration and the fallback with no voices or microphone permission. All 219 tests, both TypeScript checks, lint and production build passed. Physical devices and live provider switching remain unverified.
+Added a three-line private practice flow in app/demo/handoff/page.tsx. The sample pastor pauses for an optional local French recording. The volunteer can listen back and resume automatic narration without a service or invitation. This solo exercise did not test a live handoff with a second person.
+Chromium at 320 px with simulated speech and microphone input verified language order, recording, playback, microphone release, return to narration and the fallback with no voices or microphone permission. All 219 tests, both TypeScript checks, lint and production build passed. Physical devices and live provider switching were unverified in this run.
 
 ### 2026-12-25 - Sermon companion and cross-sermon memory
 
 Added local topic search and optional storage for 20 finished guides in components/companion.tsx and lib/companion.ts. The existing Convex room query supplies the service creation date for earlier excerpt comparisons. No extra provider requests. Matches depend on sampled captions, keyword overlap and a limited concept list.
-All 222 tests, both TypeScript checks and lint passed locally. Tests covered simulated room dates, related terms, translation availability, older guide filtering, storage bounds and malformed data. Browser persistence across services and live matching quality remain unverified.
+All 222 tests, both TypeScript checks and lint passed locally. Tests covered simulated room dates, related terms, translation availability, older guide filtering, storage bounds and malformed data. Browser persistence across services and live matching quality were unverified in this run.
 
 ### 2026-12-25 - Connected study guides
 
 Added a host opt-in for shared Supermemory retrieval and indexing. Convex schedules one search followed by one document submission on successful search, and shares dated results through the room. The companion uses the same results and current excerpts for Groq answers. Server budgets, bounded inputs and local answer reuse limit calls. Browser saves remain separate.
-Convex code generation, both TypeScript checks, lint and all 224 tests passed. Simulated requests verified retrieval, indexing submission, answer limits, consent and HTTP 429 fallback. Live indexing, relevance, answer quality and browser behavior with a configured deployment remain unverified.
+Convex code generation, both TypeScript checks, lint and all 224 tests passed. Simulated requests verified retrieval, indexing submission, answer limits, consent and HTTP 429 fallback. Live indexing, relevance, answer quality and browser behavior with a configured deployment were unverified in this run.
 
 ### 2026-12-25 - Connected guide setup and host controls
 
 Removed interpreter controls and the practice and interpreter routes. Kept the backend in place. Host setup now identifies missing access configuration.
-Verified on live Convex development that host access and connected guides are enabled. TypeScript, lint and 224 automated tests passed. Browser behavior and live Supermemory retrieval remain unverified.
+Verified on live Convex development that host access and connected guides are enabled. TypeScript, lint and 224 automated tests passed. Browser behavior and live Supermemory retrieval were unverified in this run.
 
 ### 2026-12-25 - Open service creation
 
 Removed the shared host code from setup and Convex development. Per-room host keys still protect publishing and ending a service.
 Created and ended an empty connected room on live development without a code. TypeScript, lint and 224 automated tests passed.
-The empty room did not test Supermemory indexing or retrieval. Hosts share one archive pending sign-in and account isolation.
+The empty room did not test Supermemory indexing or retrieval. At this stage hosts shared an archive. The later WorkOS changes separated private notes by account and public guides by church.
 
 ### 2026-12-25 - Recent sermons, notes and chapter previews
 
 Hosts now see finished guides directly. Home links to recent guides in the tab and saved guides with browser-local notes. Chapter mentions preview up to three verses and explicit ranges stay intact.
 Chromium at 390 px showed the Supermemory heading and Ask AI on an empty live development room and reopened it from recent services. A simulated saved guide retained notes after reload.
-All 226 tests, both TypeScript checks and lint passed. Live indexing, related results and answer quality still need a two-service test.
+All 226 tests, both TypeScript checks and lint passed. Live indexing, related results and answer quality had yet to be tested across two services.
 
 ### 2026-12-26 - Independent audio recovery
 
 Convex speech renewal preserves the current English session. The host shows recovery timing and buffers ten seconds of unsent speech. Listeners wait through brief offline periods and prefetch another translation after a stall.
 All 233 tests, both TypeScript checks, lint and production builds with Turbopack and Webpack passed locally. Simulations covered 5, 10 and 20 seconds offline, a speech outage exceeding a minute, LiveKit continuity, stale session rejection and ordered listener recovery.
-Live provider reconnections, actual audio gaps and two-phone latency remain unverified. The existing 30-minute room speech budget still applies.
+Live provider reconnections, actual audio gaps and two-phone latency were unverified in this run. The existing 30-minute room speech budget still applies.
 
 ### 2026-12-26 - Cloudflare Workers AI
 
 Switched connected guide answers and optional typed translation from Groq to Workers AI with IBM Granite 4.0 H Micro. Live microphone translation still uses browser packs.
 Convex code generation, 236 tests, both TypeScript checks, lint and the production build passed. Mocked requests covered default and overridden models, authorization and missing credentials.
-Set the model in Convex development. A live settings query confirmed server translation remains disabled pending Cloudflare credentials. No live inference or answer quality test yet.
+Set the model in Convex development. A live settings query confirmed server translation was disabled at that point. The next entry covers the live checks after configuration.
 
 ### 2026-12-26 - Live Workers AI checks
 
 Configured Convex development and confirmed server translation is enabled. Direct Cloudflare requests with synthetic text preserved a negation and verse number in French and Spanish. The initial Ask AI prompt incorrectly required an earlier source.
-Numbered the excerpts and clarified that one source suffices. Live synthetic checks then passed for current-only, cross-service and unsupported questions. Synced the change to development. All 236 tests, both TypeScript checks and lint passed locally. End-to-end retrieval across two real services remains unverified.
+Numbered the excerpts and clarified that one source suffices. Live synthetic checks then passed for current-only, cross-service and unsupported questions. Synced the change to development. All 236 tests, both TypeScript checks and lint passed locally. End-to-end retrieval across two real services was unverified in this run.
 
 ### 2026-12-26 - Host translation choices
 
 Added Automatic, Cloudflare AI and On-device AI for live and typed captions. Automatic preserves supplied translations and requests only missing languages. The host tab remembers the room choice.
 All 246 tests, both TypeScript checks, lint and production build passed. Simulated provider calls verified single-language fallback. Chromium at 390 px created and ended an empty Convex development room and verified reload, switching and start availability with absent and simulated browser packs.
-Real microphone translation through the new selector and bilingual quality review remain unverified.
+Real microphone translation through the new selector and bilingual quality review were unverified in this run.
 
 ### 2026-12-26 - Guest study tabs
 
@@ -203,7 +216,7 @@ All 246 automated tests, app TypeScript and lint on both components passed. An i
 
 Ask AI now uses the previous exchange to resolve references and offers opt-in question searches against earlier sermons in the congregation namespace. Direct readings use validated GetBible text. Other questions can use retrieved passages as evidence.
 
-All 247 tests passed, including simulated follow-up, verse selection and opt-in retrieval checks. Both TypeScript checks and lint on the changed files passed. Two public World English Bible chapters fetched live passed local verse validation. The full Convex, Supermemory and Workers AI flow remains unverified live.
+All 247 tests passed, including simulated follow-up, verse selection and opt-in retrieval checks. Both TypeScript checks and lint on the changed files passed. Two public World English Bible chapters fetched live passed local verse validation. The full Convex, Supermemory and Workers AI flow was not tested live in this run.
 
 ### 2026-12-26 - Public library and cross-referenced studies
 
@@ -215,17 +228,17 @@ All 251 tests, both TypeScript checks, lint and production build passed after fi
 
 Added fixed navigation, motion preferences, equal space for joining and hosting and a walkthrough of live listening and study. Connections now prioritize shared Scripture and show matching themes, earlier study teaching and practical application alongside the current guide. Existing Supermemory results can link to local public guides. No external crawling was added.
 
-All 252 tests, both TypeScript checks, lint and production build passed. Isolated Chromium checks at 320, 390, 768 and 1200 px verified fixed positioning, landing actions, comparison panels and the reading flow with simulated service data. Live Supermemory retrieval and the quality of generated comparisons remain unverified.
+All 252 tests, both TypeScript checks, lint and production build passed. Isolated Chromium checks at 320, 390, 768 and 1200 px verified fixed positioning, landing actions, comparison panels and the reading flow with simulated service data. The fixtures did not test live Supermemory retrieval or the quality of generated comparisons.
 
 ### 2026-12-26 - Demo narration and waveform logo
 
 The header and hero now share the waveform tile. Updated the favicon to match. Generated 105 AssemblyAI MP3s from the two public sample scripts in three languages. The demo plays static clips and falls back to browser speech on playback failures. Regeneration checks the script manifest and skips unchanged files.
 
-All 256 tests, both TypeScript checks, lint and production build passed. Automated tests simulated audio failures and autoplay restrictions. FFmpeg decoded all 105 live-generated clips and the manifest check passed. Chromium on the local production server with browser speech disabled verified the logo, both demos, the three languages, pause, resume, automatic advancement and skipping. Full pronunciation review and physical phone testing remain outstanding.
+All 256 tests, both TypeScript checks, lint and production build passed. Automated tests simulated audio failures and autoplay restrictions. FFmpeg decoded all 105 live-generated clips and the manifest check passed. Chromium on the local production server with browser speech disabled verified the logo, both demos, the three languages, pause, resume, automatic advancement and skipping. Full pronunciation review and physical phone testing were outside this check.
 
 ### 2026-12-26 - Live phone and laptop audio check
 
-The builder reported that live audio worked, but playback from a nearby phone fed back into the laptop microphone. Repeat with headphones to confirm the loop stops. Latency and continuity across all three languages remain unmeasured in this check.
+The builder reported that live audio worked, but playback from a nearby phone fed back into the laptop microphone. Repeat with headphones to confirm the loop stops. Latency and continuity across all three languages remain unmeasured in this run.
 
 ### 2026-12-26 - Service readiness and study tools
 
@@ -235,7 +248,7 @@ All 258 tests, lint, both TypeScript checks and the Webpack production build pas
 
 ### 2026-12-27 - Speech buffering and host controls
 
-The builder reported delayed transcription and a reconnect warning. The cause remains unknown. The host now buffers brief upload stalls before reconnecting and requests earlier final captions for long phrases. A grey panel shows readiness checks, queue sizes and dropped audio. Hosts can hold one caption while publication continues.
+The builder reported delayed transcription and a reconnect warning. The cause was not established in that session. The host now buffers brief upload stalls before reconnecting and requests earlier final captions for long phrases. A grey panel shows readiness checks, queue sizes and dropped audio. Hosts can hold one caption while publication continues.
 
 All 260 tests, lint and both TypeScript checks passed. Simulated sockets verified ordered catch-up and recovery after sustained congestion. No deployment, visual check or live provider test for these changes. Check phrase boundaries and latency with fast speech on a real connection.
 
@@ -249,7 +262,7 @@ All 261 tests, lint and both TypeScript checks passed locally. Fixtures covered 
 
 New rooms retain every published caption and available translations. Added search across the library, linked context, an interactive topic map and comparisons backed by passages from different services. Older guides can index their existing excerpts. Convex Workflow reads the transcript in sections and preserves completed languages across retries. Supermemory receives numbered multilingual sections when enabled. Updated the host notice to explain public retention.
 
-All 265 tests, lint, both TypeScript checks and the Webpack build passed. Local Convex accepted the schema and component. Chromium checked synthetic French search, refresh, concept navigation and links between two local guides, with width checks at 320, 390 and 1200 px. Simulated provider tests covered 155 captions, unsampled evidence, multilingual indexing, partial failures and cross-service citations. Live model quality, archive ingestion and provider costs still need verification. No cloud deployment.
+All 265 tests, lint, both TypeScript checks and the Webpack build passed. Local Convex accepted the schema and component. Chromium checked synthetic French search, refresh, concept navigation and links between two local guides, with width checks at 320, 390 and 1200 px. Simulated provider tests covered 155 captions, unsampled evidence, multilingual indexing, partial failures and cross-service citations. Live model quality, archive ingestion and provider costs had yet to be verified. No cloud deployment.
 
 ### 2026-12-27 - Related sermons in both directions
 
@@ -277,7 +290,7 @@ All 268 tests, lint and both TypeScript checks passed locally. Simulated migrati
 
 The configured cloud library still served publication years. Ran the existing seed refresh and verified the five Sunday dates in the cloud library, guide details, related links and search. All five archive submissions reported acceptance.
 
-Added a local fallback for bookmarks and queries opened before the refresh. All 268 tests, lint and both TypeScript checks passed. The fallback was tested with simulated old guides and has not been deployed.
+Added a local fallback for bookmarks and queries opened before the refresh. All 268 tests, lint and both TypeScript checks passed. This local test used simulated old guides and did not include a deployment.
 
 ### 2026-12-27 - Guide source credits
 
@@ -303,11 +316,11 @@ Opened the README with the builder’s reason for creating AmenLingo. Kept the a
 
 ### 2026-12-27 - README links
 
-Moved the video demo and live app links directly under the title. The live app returned HTTP 200. The YouTube URL is a placeholder pending the walkthrough recording and playback check.
+Moved the video demo and live app links directly under the title. The live app returned HTTP 200. The original placeholder was later replaced with the [video demo](https://youtu.be/bBvg5xV-dH4).
 
 ### 2026-12-27 - Inline setup guides
 
-Moved the three quick-start instructions into expandable README sections and removed the printable sermon link. Checked the section markup and local launcher command. GitHub rendering remains unverified.
+Moved the three quick-start instructions into expandable README sections and removed the printable sermon link. Checked the section markup and local launcher command. This check did not cover rendering on GitHub.
 
 ### 2026-12-27 - Convex Cloud development
 
@@ -325,7 +338,7 @@ Added a short interactive preview using bundled AssemblyAI recordings in three l
 
 ### 2026-12-27 - Virtual mixer check
 
-Routed a bundled audio clip through an isolated PipeWire virtual mixer and recorded its output at 16 kHz mono. The source and recording both peaked at −4.1 dBFS. This local simulation covered audio routing only. Browser capture, live transcription and physical mixer hardware remain unverified for this setup.
+Routed a bundled audio clip through an isolated PipeWire virtual mixer and recorded its output at 16 kHz mono. The source and recording both peaked at −4.1 dBFS. This local simulation covered audio routing only. Browser capture, live transcription and physical mixer hardware were outside this simulation.
 
 ### 2026-12-27 - AmenLingo homepage
 
@@ -343,19 +356,19 @@ Added a WorkOS host dashboard, cross-device resume and private service history w
 
 All 274 tests, both TypeScript checks, lint and the Webpack production build passed. Simulated Convex identities verified owner isolation and note retention after room expiry. Local Chromium at 360 px verified four signed-out host routes, public routes and intercepted AuthKit sign-in and registration redirects with a test client ID.
 
-Turbopack could not bind a worker port. Convex provisioning stopped because an existing WorkOS team already uses the verified account. Live sign-in, two-account browser checks and backend sync remain pending. No production deployment or new audio tests.
+Turbopack could not bind a worker port. Convex provisioning stopped because an existing WorkOS team already uses the verified account. Live sign-in, two-account browser checks and backend sync were pending at this point. No production deployment or new audio tests.
 
 ### 2026-12-27 - WorkOS development connection
 
 Connected the existing WorkOS test environment to Convex development, configured the localhost homepage and synced the development functions. Live anonymous queries for host services and private history were rejected. Chromium opened the real hosted sign-in and registration screens from localhost at 390 px.
 
-The test user did not reach a password prompt. WorkOS rejected SDK password authentication under the organization’s allowed methods. Removed the temporary test users and left sign-in policy unchanged. Callback completion, authenticated dashboards, logout and live two-account isolation remain unverified. No service was published and production was unchanged.
+The test user did not reach a password prompt. WorkOS rejected SDK password authentication under the organization’s allowed methods. Removed the temporary test users and left sign-in policy unchanged. This blocked testing the callback, dashboard, logout and private archive isolation in that session. No service was published and production was unchanged.
 
 ### 2026-12-27 - WorkOS issuer and dashboard loading
 
 Live WorkOS discovery returned a different environment client ID from the application ID. Synced the published issuer and signing key URL to Convex development. Host operations also check the application claim. The dashboard now shows a skeleton with status messages for sign-in, connection, session verification, host access and service lookup.
 
-All 275 tests, lint, both TypeScript checks and the Webpack build passed. Simulated identities covered missing and mismatched application claims. Chromium checked the isolated skeleton at 320, 390 and 1280 px with reduced motion on and off. A signed-in browser still needs to confirm the development fix. Production was unchanged.
+All 275 tests, lint, both TypeScript checks and the Webpack build passed. Simulated identities covered missing and mismatched application claims. Chromium checked the isolated skeleton at 320, 390 and 1280 px with reduced motion on and off. This run used simulated identities. The builder later confirmed signed-in access. Production was unchanged.
 
 ### 2026-12-27 - Host navigation
 
@@ -369,7 +382,7 @@ Your services and My archive now use the shared DM Sans heading style. A local C
 
 Added a one-field church profile per host account. New services retain the church name shown to listeners and on public guides even after the profile changes. Synced the schema and functions to Convex development.
 
-All 276 tests, lint, both TypeScript checks and the Webpack build passed. Simulated accounts covered isolation, input validation and historical names. Chromium with simulated account data checked setup, blank input, editing and long names at 320, 390 and 1200 px. A live signed-in walkthrough remains unverified. No production deployment.
+All 276 tests, lint, both TypeScript checks and the Webpack build passed. Simulated accounts covered isolation, input validation and historical names. Chromium with simulated account data checked setup, blank input, editing and long names at 320, 390 and 1200 px. A live signed-in walkthrough was unverified in this run. No production deployment.
 
 ### 2026-12-27 - Archive loading
 
@@ -393,20 +406,20 @@ Replaced the global listing with church links and a signed-in library. Convex ch
 
 All 278 tests, both TypeScript checks, lint and the Webpack build passed. Simulated same-name churches verified isolation and mutation permissions. Chromium checked public and owner controls with simulated data at 320, 390 and 1200 px. The built app redirected signed-out library visitors and downloaded English, French and Spanish demo PDFs. Synthetic long guides produced three pages per language with selectable text.
 
-No live sermon was deleted. Two signed-in accounts and live provider retrieval remain unverified. External provider copies and previous downloads are outside app deletion. Production was unchanged.
+No live sermon was deleted. This test used simulated accounts and did not exercise live retrieval. External provider copies and previous downloads are outside app deletion. Production was unchanged.
 
 ### 2026-12-27 - Church demo visibility
 
-- Replaced the browser preference with a church setting on Overview. Demos start off. When enabled, labeled samples appear in the shared list, search and relevant connections. Only hosts see Library in the dashboard menu. The management page uses English and public church pages keep three languages.
+- Replaced the browser preference with a church setting on Overview. The original default was off. When enabled, labeled samples appear in the shared list, search and relevant connections. Only hosts see Library in the dashboard menu. The management page uses English and public church pages keep three languages.
 - Local verification passed all 279 tests, type checking, lint and the webpack production build. Simulated Convex identities verified separate settings for two churches, fresh sessions, public reads and combined search. Chromium with simulated data checked one search field, languages and owner-only controls at 320, 390 and 1200 pixels.
-- The local production build gated signed-out library access and downloaded PDFs in all three languages. Synced functions to Convex development. Live signed-in testing across devices remains pending. No production deployment or real church setting change.
+- The local production build gated signed-out library access and downloaded PDFs in all three languages. Synced functions to Convex development. Live signed-in testing across devices was pending at this point. No production deployment or real church setting change.
 
 ### 2026-12-27 - Finishing translated speech after a service
 
 - The host now stops capture, waits for final transcription and pending caption sends and reports send failures. Ending closes intake while accepted translation and speech jobs keep their existing time limits. Late text updates guide excerpts. Connected listeners can finish translated playback before the guide opens.
 - Added a rose church icon to public libraries and documented the local environment, Convex, WorkOS issuer configuration and provider setup.
 - Simulated eight rapid turns and ended with jobs still pending. Both languages produced ordered clips despite out-of-order completions. Checked final microphone callbacks and playback completion. Chromium with mocked data and audio verified three turns played through the final clip before the guide opened. Checked the icon at three widths.
-- All 281 tests, type checks, lint and the local production build passed. Convex development synced. Live fast speech on two phones, fresh account setup and production rollout remain unverified. Provider failures, expired clips and backlog beyond the live window can still cause gaps.
+- All 281 tests, type checks, lint and the local production build passed. Convex development synced. This run did not cover fast speech on two phones, fresh account setup or production rollout. Provider failures, expired clips and backlog beyond the live window can still cause gaps.
 
 ### 2026-12-27 - Real-time audio architecture
 
@@ -424,19 +437,19 @@ No live sermon was deleted. Two signed-in accounts and live provider retrieval r
 - Made Hear everything the default for French and Spanish AI voices. Follow live can skip queued turns when a ready turn is more than 30 seconds ahead and shows the skipped count. Both modes adjust speed on the listener’s device. Added README navigation and a comparison of the two choices.
 - Simulated queue changes, multipart playback and the return to normal speed. A synthetic 200 Hz tone stayed within 2 Hz at three sample rates. Chromium with mocked subscriptions checked the controls at 320 pixels across French, Spanish and English. Verified 17 README section and file links.
 - Set the simulated service clock before test setup to avoid moving the rate limiter’s clock backward. All 294 tests, type checks and lint passed. The local webpack build passed on retry after an intermittent TypeScript configuration parsing error.
-- No deployment or live provider test. Real phone latency, speech quality and bilingual comprehension at up to 1.10× and 1.15× still need rehearsal.
+- No deployment or live provider test. Real phone latency, speech quality and bilingual comprehension at up to 1.10× and 1.15× had yet to be rehearsed.
 
 ### 2026-12-27 - working tree
 
-- Ran the Sentry browser SDK in Node with a mock transport endpoint. The microphone event included the host screen and issue category, with no room code or sermon text (`lib/report.ts`). Production configuration and live receipt remain unverified.
+- Ran the Sentry browser SDK in Node with a mock transport endpoint. The microphone event included the host screen and issue category, with no room code or sermon text (`lib/report.ts`). This simulation did not check production configuration or live delivery.
 - Measured the bundled MP3s with ffprobe. The longest language track totals 161 seconds for the default demo and 41 seconds for the short sample, rounded up. These totals exclude loading and interaction time (`app/demo/page.tsx`, `public/demo-audio/`).
 
 ### 2026-12-27 - Local Sentry configuration
 
 - Next.js loaded the local browser DSN. With network requests mocked in Node, the Sentry SDK targeted the configured project and included the host and microphone tags without the test room code.
-- No event reached Sentry during this simulation. Production configuration and live receipt remain unverified.
+- This local check sent no live event. The builder later confirmed receipt of an event in Sentry.
 
-### 2026-12-27 - working tree
+### 2026-12-27 - 66687a3
 
 - Added a short Build Break partner overview to the README. Study writing retries missing languages with numbered sections and records failure categories without sermon text. Owners can retry an incomplete study in Library (`convex/study.ts`, `convex/rooms.ts`, `components/sermon-actions.tsx`).
 - Live workflow metadata showed two unsuccessful attempts after the transcript was read. The original cause was not logged. With synthetic input, live Workers AI returned malformed JSON on a short prompt and five numbered sections in each language on the alternative prompt.
@@ -444,4 +457,32 @@ No live sermon was deleted. Two signed-in accounts and live provider retrieval r
 - Synced the backend to Convex development, which serves the public site. Used internal recovery on one failed guide. The live workflow saved English and Spanish first, then recovered French on retry. The public query returned five sections per language. Mobile Chromium showed all three studies on the existing live link without the warning.
 - Added JSON Schema for five required study fields and validation before saving. Kept the numbered retry independent of schema support. Live Granite returned the requested fields with a synthetic prompt that omitted the field names. The actual study action with live Workers AI and isolated Convex test storage saved all five sections in English, French and Spanish on its first attempt. No test guide was published (`lib/study-writing.ts`, `convex/providers.ts`, `convex/study.ts`).
 - Simulated unsupported schemas, malformed fields and truncated output. Fixed rejection of out-of-order numbered lines. All 301 tests, lint and both type checks passed. Synced the schema change to Convex development. The live translation request is unchanged.
-- Convex production and the Vercel frontend were unchanged. The Library retry control still needs a frontend release. Provider failures can still interrupt writing.
+- Convex production and the Vercel frontend were unchanged. The builder later confirmed the Library retry control was deployed on Vercel. Provider failures can still interrupt writing.
+
+### 2026-12-27 - Two-phone playback and video demo
+
+- The builder confirmed that the playback issue was fixed and tested on two phones, one hosting and one listening. This closes the two-phone check from the earlier simulated playback tests.
+- Updated the [README](README.md) to link to the [AmenLingo video demo](https://youtu.be/bBvg5xV-dH4).
+
+### 2026-12-27 - Builder confirmations
+
+The builder confirmed all seven checks below. Earlier simulations and automated tests are recorded separately.
+
+- [x] WorkOS sign-in, dashboard access, logout and private archive isolation between two accounts.
+- [x] Live Supermemory indexing and retrieval across two services.
+- [x] Receipt of a live error event in the Sentry dashboard.
+- [x] Deployment of the **Retry study** button in the host Library on Vercel.
+- [x] Audio latency measurements and bilingual listener feedback at different playback speeds.
+- [x] Audio testing with a physical church mixer.
+- [x] LiveKit audio failover and recovery on separate devices.
+
+### 2026-12-27 - README feature tour
+
+- Added a [feature tour](README.md#features) for listeners, hosts and study groups before Quick navigation. It explains the listening modes, Scripture reader, host controls, library search, cited answers and PDF sharing.
+- Checked the descriptions against the app screens and service guide. Rendered the Markdown locally and verified all 17 navigation targets, the four study examples and the placement of the feature and partner sections. Documentation only.
+
+### 2026-12-27 - Demo sermons on by default
+
+- New churches start with five labeled demo sermons. Churches without a saved setting also see them. The Overview switch still hides demos from both libraries, search and Connections. Saved choices are preserved (`convex/access.ts`, `convex/rooms.ts`, `convex/study.ts`).
+- Simulated onboarding, shared samples across churches, opt-out after a rename, re-enabling demos and missing church links. All 302 tests, both TypeScript checks and lint passed. Updated the README and service guide and checked all 16 current navigation targets.
+- Synced Convex development. A read-only check confirmed five shared samples and an existing opt-out after the sync. No live account was created or changed.
