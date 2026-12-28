@@ -13,7 +13,7 @@
 - **Auth:** WorkOS
 - **AI models:** assemblyai-stt-3-7-realtime, assemblyai-tts-1-1, granite-4.0-h-micro (optional Cloudflare Workers AI)
 - **Started:** 2026-12-23T10:40:50Z
-- **Last updated:** 2026-12-27T21:59:50Z
+- **Last updated:** 2026-12-28T07:29:47Z
 
 ## Partner evidence
 
@@ -462,6 +462,11 @@ The builder confirmed all seven checks below. Earlier simulations and automated 
 - New churches start with five labeled demo sermons. Churches without a saved setting also see them. The Overview switch still hides demos from both libraries, search and Connections. Saved choices are preserved (`convex/access.ts`, `convex/rooms.ts`, `convex/study.ts`).
 - Simulated onboarding, shared samples across churches, opt-out after a rename, re-enabling demos and missing church links. All 302 tests, both TypeScript checks and lint passed. Updated the README and service guide and checked all 16 current navigation targets.
 - Synced Convex development. A read-only check confirmed five shared samples and an existing opt-out after the sync. No live account was created or changed.
+
+### 2026-12-28 - working tree
+
+- The header’s Demo link opens the README’s YouTube video in a new tab. The interactive demo remains available at `/demo` (`components/header.tsx`).
+- ESLint and Prettier passed for the header. A local Chromium click test confirmed the new tab and destination URL. The test intercepted the YouTube request, so it did not verify playback.
 
 ### Completed test checklist
 

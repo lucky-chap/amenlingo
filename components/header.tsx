@@ -38,10 +38,14 @@ export function Header() {
               <Radio />
               Host
             </Link>
-            <Link href="/demo">
+            <a
+              href="https://youtu.be/bBvg5xV-dH4"
+              target="_blank"
+              rel="noreferrer"
+            >
               <CirclePlay />
               Demo
-            </Link>
+            </a>
           </nav>
           <button
             className="theme"
